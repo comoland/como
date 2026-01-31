@@ -350,6 +350,19 @@ func initHTTP(ctx *js.Context) {
 					http.SetCookie(w, &cookie)
 					return nil
 				},
+				"clearCookie": func(args js.Arguments) interface{} {
+					key, ok := args.Get(0).(string)
+					if !ok {
+						return ctx.Throw("clearCookie arg(0) must be a string")
+					}
+
+					http.SetCookie(w, &http.Cookie{
+						Path:   "/",
+						Name:   key,
+						MaxAge: 0,
+					})
+					return nil
+				},
 				"flush": func(args js.Arguments) interface{} {
 					defer flusher.Flush()
 					return nil

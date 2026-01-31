@@ -29,19 +29,19 @@ declare module 'std:server2' {
      */
     export interface CookieOptions {
         /** Cookie path (default: "/") */
-        Path?: string
+        path?: string
         /** Cookie domain */
-        Domain?: string
+        domain?: string
         /** Cookie expiration time */
-        Expires?: Date
+        expires?: Date
         /** Max age in seconds */
-        MaxAge?: number
+        maxAge?: number
         /** Whether cookie is secure (HTTPS only) */
-        Secure?: boolean
+        secure?: boolean
         /** Whether cookie is HTTP-only */
-        HttpOnly?: boolean
+        httpOnly?: boolean
         /** SameSite policy */
-        SameSite?: 'Strict' | 'Lax' | 'None'
+        sameSite?: 'Strict' | 'Lax' | 'None'
     }
 
     /**
@@ -199,6 +199,17 @@ declare module 'std:server2' {
          * @param options - Optional cookie configuration
          */
         cookie(key: string, value: string, options?: CookieOptions): void
+
+        /**
+         * Clear a cookie
+         * @param key - Cookie name
+         */
+        clearCookie(key: string): void
+
+        /**
+         * Clear all cookies
+         */
+        clearCookies(): void
 
         /**
          * Flush response buffer
