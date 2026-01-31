@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"unsafe"
 
 	"github.com/mitchellh/mapstructure"
@@ -194,15 +195,62 @@ func (args Arguments) GetNumber(argIndex int) (float64, bool) {
 	return float64(num), ok
 }
 
-func (args Arguments) GetMap(argIndex int, output interface{}) error {
-	val := args.Get(argIndex)
-	er := mapstructure.Decode(val, output)
-	return er
+// FieldHooks maps struct field names to converter functions. Used as optional 3rd arg to GetMap.
+// Keys are matched case-insensitively to the input map (e.g. "SameSite" applies to "sameSite").
+// Each hook receives the raw value and returns the value to use for that field, or an error.
+type FieldHooks map[string]func(interface{}) (interface{}, error)
+
+func applyFieldHooks(val interface{}, hooks FieldHooks) (interface{}, error) {
+	if len(hooks) == 0 {
+		return val, nil
+	}
+
+	m, ok := val.(map[string]interface{})
+	if !ok {
+		return val, nil
+	}
+	// Clone so we don't mutate the original
+	out := make(map[string]interface{}, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	for mapKey, mapVal := range out {
+		for hookKey, hookFn := range hooks {
+			if strings.EqualFold(mapKey, hookKey) {
+				newVal, err := hookFn(mapVal)
+				if err != nil {
+					return nil, err
+				}
+				out[mapKey] = newVal
+				break
+			}
+		}
+	}
+	return out, nil
 }
 
-func (ctx *Context) GetMap(input interface{}, output interface{}) error {
-	er := mapstructure.Decode(input, output)
-	return er
+func (args Arguments) GetMap(argIndex int, output interface{}, hooks ...FieldHooks) error {
+	val := args.Get(argIndex)
+	if len(hooks) > 0 && hooks[0] != nil {
+		var err error
+		val, err = applyFieldHooks(val, hooks[0])
+		if err != nil {
+			return err
+		}
+	}
+	return mapstructure.Decode(val, output)
+}
+
+func (ctx *Context) GetMap(input interface{}, output interface{}, hooks ...FieldHooks) error {
+	val := input
+	if len(hooks) > 0 && hooks[0] != nil {
+		var err error
+		val, err = applyFieldHooks(val, hooks[0])
+		if err != nil {
+			return err
+		}
+	}
+	return mapstructure.Decode(val, output)
 }
 
 func makeSafe(val reflect.Value, seen map[uintptr]bool) interface{} {

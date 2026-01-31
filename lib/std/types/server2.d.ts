@@ -40,8 +40,8 @@ declare module 'std:server2' {
         secure?: boolean
         /** Whether cookie is HTTP-only */
         httpOnly?: boolean
-        /** SameSite policy */
-        sameSite?: 'Strict' | 'Lax' | 'None'
+        /** SameSite policy: "Lax" | "Strict" | "None" | "Default" (case-insensitive) */
+        sameSite?: 'strict' | 'lax' | 'none' | 'default'
     }
 
     /**

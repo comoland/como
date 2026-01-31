@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/comoland/como/js"
@@ -342,9 +343,30 @@ func initHTTP(ctx *js.Context) {
 						SameSite: http.SameSiteLaxMode,
 					}
 
-					err := args.GetMap(2, &cookie)
-					if err != nil {
-						return ctx.Throw(err.Error())
+					if args.Len() > 2 && args.Get(2) != nil {
+						if err := args.GetMap(2, &cookie, js.FieldHooks{
+							"SameSite": func(v interface{}) (interface{}, error) {
+								s, ok := v.(string)
+								if !ok {
+									return v, nil // let mapstructure handle number etc.
+								}
+
+								switch strings.ToLower(strings.TrimSpace(s)) {
+								case "strict":
+									return http.SameSiteStrictMode, nil
+								case "none":
+									return http.SameSiteNoneMode, nil
+								case "default":
+									return http.SameSiteDefaultMode, nil
+								case "lax", "":
+									return http.SameSiteLaxMode, nil
+								default:
+									return http.SameSiteLaxMode, nil
+								}
+							},
+						}); err != nil {
+							return ctx.Throw(err.Error())
+						}
 					}
 
 					http.SetCookie(w, &cookie)

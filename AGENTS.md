@@ -644,6 +644,8 @@ args.Len()            // Number of arguments
 
 Use `args.GetMap(index, &output)` when a JavaScript caller passes a plain object or array and you want Go to receive a typed struct or slice. The helper delegates to `mapstructure.Decode`, so the target must be a pointer, and you may rely on `mapstructure` tags such as `mapstructure:",squash"` for nested embedding. Always check the returned error and surface it with `ctx.Throw`.
 
+Optional third argument: `args.GetMap(index, &output, js.FieldHooks{ "FieldName": func(v interface{}) (interface{}, error) { ... } })`. FieldHooks map struct field names to converter functions; they run before decoding so you can convert enums from strings (e.g. `"Lax"` → `http.SameSite`). Keys are matched case-insensitively to the input map (e.g. `"SameSite"` applies to `sameSite`). See `lib/std/server2.go` cookie handler for an example.
+
 - `lib/std/exec.go` decodes the array of CLI arguments and the optional env list into `[]string`, keeping the Go `exec.Command` call ergonomic while letting JavaScript supply plain arrays.
 - `lib/como/build.go` maps complex esbuild options into the strongly typed `buildOptions` struct and later plugin callbacks (`api.OnResolveOptions`, `api.OnLoadOptions`), showing how `GetMap` scales when bridging nested configuration objects.
 
