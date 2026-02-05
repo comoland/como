@@ -19,6 +19,8 @@ import (
 	"math/big"
 
 	"github.com/comoland/como/js"
+
+	"crypto/x509"
 )
 
 type CryptoBackend struct {
@@ -119,6 +121,319 @@ func (cb *CryptoBackend) Digest(algorithm string, data []byte) ([]byte, error) {
 
 	h.Write(data)
 	return h.Sum(nil), nil
+}
+
+// ImportKey imports a key from the given format and key data.
+// format: "raw", "pkcs8", or "spki". algorithmObj is the JS algorithm object (name, optional length/namedCurve).
+func (cb *CryptoBackend) ImportKey(format string, keyData []byte, algorithmObj js.Value, extractable bool, keyUsages []string) (map[string]interface{}, error) {
+	algoName := ""
+	if algorithmObj.IsObject() {
+		if n := algorithmObj.GetValue("name"); n.IsString() {
+			algoName = n.String()
+		}
+	}
+	if algoName == "" {
+		return nil, fmt.Errorf("algorithm must be an object with a name property")
+	}
+
+	switch format {
+	case "raw":
+		return cb.importKeyRaw(keyData, algoName, extractable, keyUsages)
+	case "spki":
+		return cb.importKeySPKI(keyData, algoName, extractable, keyUsages)
+	case "pkcs8":
+		return cb.importKeyPKCS8(keyData, algoName, extractable, keyUsages)
+	case "jwk":
+		return cb.importKeyJWK(keyData, algorithmObj, extractable, keyUsages)
+	default:
+		return nil, fmt.Errorf("unsupported key format: %s", format)
+	}
+}
+
+func (cb *CryptoBackend) importKeyRaw(keyData []byte, algoName string, extractable bool, keyUsages []string) (map[string]interface{}, error) {
+	switch algoName {
+	case "AES-GCM", "AES-CBC", "AES-CTR":
+		// AES key must be 16, 24, or 32 bytes
+		if n := len(keyData); n != 16 && n != 24 && n != 32 {
+			return nil, fmt.Errorf("AES key length must be 16, 24, or 32 bytes, got %d", n)
+		}
+		return map[string]interface{}{
+			"type":        "secret",
+			"extractable": extractable,
+			"algorithm":   algoName,
+			"usages":      keyUsages,
+			"key":         keyData,
+		}, nil
+	default:
+		return nil, fmt.Errorf("raw import not supported for algorithm: %s", algoName)
+	}
+}
+
+func (cb *CryptoBackend) importKeySPKI(keyData []byte, algoName string, extractable bool, keyUsages []string) (map[string]interface{}, error) {
+	pub, err := x509.ParsePKIXPublicKey(keyData)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse SPKI public key: %w", err)
+	}
+	switch k := pub.(type) {
+	case *rsa.PublicKey:
+		if algoName != "RSASSA-PKCS1-v1_5" && algoName != "RSA-OAEP" {
+			return nil, fmt.Errorf("algorithm %s does not match RSA public key", algoName)
+		}
+		b, err := json.Marshal(k)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{
+			"type":        "public",
+			"extractable": extractable,
+			"algorithm":   "RSA",
+			"usages":      keyUsages,
+			"key":         string(b),
+		}, nil
+	case *ecdsa.PublicKey:
+		if algoName != "ECDSA" {
+			return nil, fmt.Errorf("algorithm %s does not match ECDSA public key", algoName)
+		}
+		if k.Curve != elliptic.P256() {
+			return nil, fmt.Errorf("only P-256 curve is supported")
+		}
+		b, err := json.Marshal(map[string]interface{}{
+			"curve": "P-256",
+			"x":     base64.StdEncoding.EncodeToString(k.X.Bytes()),
+			"y":     base64.StdEncoding.EncodeToString(k.Y.Bytes()),
+		})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{
+			"type":        "public",
+			"extractable": extractable,
+			"algorithm":   "ECDSA",
+			"usages":      keyUsages,
+			"key":         string(b),
+		}, nil
+	default:
+		return nil, fmt.Errorf("unsupported public key type: %T", pub)
+	}
+}
+
+func (cb *CryptoBackend) importKeyPKCS8(keyData []byte, algoName string, extractable bool, keyUsages []string) (map[string]interface{}, error) {
+	priv, err := x509.ParsePKCS8PrivateKey(keyData)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse PKCS8 private key: %w", err)
+	}
+	switch k := priv.(type) {
+	case *rsa.PrivateKey:
+		if algoName != "RSASSA-PKCS1-v1_5" && algoName != "RSA-OAEP" {
+			return nil, fmt.Errorf("algorithm %s does not match RSA private key", algoName)
+		}
+		b, err := json.Marshal(k)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{
+			"type":        "private",
+			"extractable": extractable,
+			"algorithm":   "RSA",
+			"usages":      keyUsages,
+			"key":         string(b),
+		}, nil
+	case *ecdsa.PrivateKey:
+		if algoName != "ECDSA" {
+			return nil, fmt.Errorf("algorithm %s does not match ECDSA private key", algoName)
+		}
+		if k.Curve != elliptic.P256() {
+			return nil, fmt.Errorf("only P-256 curve is supported")
+		}
+		b, err := json.Marshal(map[string]interface{}{
+			"curve": "P-256",
+			"x":     base64.StdEncoding.EncodeToString(k.PublicKey.X.Bytes()),
+			"y":     base64.StdEncoding.EncodeToString(k.PublicKey.Y.Bytes()),
+			"d":     base64.StdEncoding.EncodeToString(k.D.Bytes()),
+		})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{
+			"type":        "private",
+			"extractable": extractable,
+			"algorithm":   "ECDSA",
+			"usages":      keyUsages,
+			"key":         string(b),
+		}, nil
+	default:
+		return nil, fmt.Errorf("unsupported private key type: %T", priv)
+	}
+}
+
+// importKeyJWK imports a key from JWK. keyData is the raw bytes of the JWK JSON (or we accept object via ctx).
+func (cb *CryptoBackend) importKeyJWK(keyData []byte, algorithmObj js.Value, extractable bool, keyUsages []string) (map[string]interface{}, error) {
+	var jwk map[string]interface{}
+	if err := json.Unmarshal(keyData, &jwk); err != nil {
+		return nil, fmt.Errorf("invalid JWK JSON: %w", err)
+	}
+	kty, _ := jwk["kty"].(string)
+	if kty == "" {
+		return nil, fmt.Errorf("JWK missing kty")
+	}
+	switch kty {
+	case "oct":
+		return cb.importKeyJWKOct(jwk, algorithmObj, extractable, keyUsages)
+	case "RSA":
+		return cb.importKeyJWKRSA(jwk, algorithmObj, extractable, keyUsages)
+	case "EC":
+		return cb.importKeyJWKEC(jwk, algorithmObj, extractable, keyUsages)
+	default:
+		return nil, fmt.Errorf("unsupported JWK kty: %s", kty)
+	}
+}
+
+func (cb *CryptoBackend) importKeyJWKOct(jwk map[string]interface{}, algorithmObj js.Value, extractable bool, keyUsages []string) (map[string]interface{}, error) {
+	raw, ok := jwk["k"].(string)
+	if !ok {
+		return nil, fmt.Errorf("JWK oct missing k")
+	}
+	keyData, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return nil, fmt.Errorf("JWK k: %w", err)
+	}
+	algoName := "AES-GCM"
+	if algorithmObj.IsObject() {
+		if n := algorithmObj.GetValue("name"); n.IsString() {
+			algoName = n.String()
+		}
+	}
+	return cb.importKeyRaw(keyData, algoName, extractable, keyUsages)
+}
+
+func (cb *CryptoBackend) importKeyJWKRSA(jwk map[string]interface{}, algorithmObj js.Value, extractable bool, keyUsages []string) (map[string]interface{}, error) {
+	// JWK can be public (n, e) or private (n, e, d, p, q, dp, dq, qi, ...)
+	getB64 := func(key string) (*big.Int, error) {
+		s, ok := jwk[key].(string)
+		if !ok {
+			return nil, fmt.Errorf("JWK missing %s", key)
+		}
+		b, err := base64.RawURLEncoding.DecodeString(s)
+		if err != nil {
+			return nil, err
+		}
+		return new(big.Int).SetBytes(b), nil
+	}
+	n, err := getB64("n")
+	if err != nil {
+		return nil, err
+	}
+	e, err := getB64("e")
+	if err != nil {
+		return nil, err
+	}
+	if !e.IsInt64() {
+		return nil, fmt.Errorf("RSA exponent e too large")
+	}
+	exp := int(e.Int64())
+	if exp <= 0 {
+		return nil, fmt.Errorf("invalid RSA exponent e")
+	}
+	pub := &rsa.PublicKey{N: n, E: exp}
+	if d, ok := jwk["d"].(string); ok && d != "" {
+		// private key
+		D, err := getB64("d")
+		if err != nil {
+			return nil, err
+		}
+		priv := &rsa.PrivateKey{PublicKey: *pub, D: D}
+		// Optional: P, Q for CRT; we don't need them for Sign/Decrypt if we have D
+		b, err := json.Marshal(priv)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{
+			"type":        "private",
+			"extractable": extractable,
+			"algorithm":   "RSA",
+			"usages":      keyUsages,
+			"key":         string(b),
+		}, nil
+	}
+	b, err := json.Marshal(pub)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]interface{}{
+		"type":        "public",
+		"extractable": extractable,
+		"algorithm":   "RSA",
+		"usages":      keyUsages,
+		"key":         string(b),
+	}, nil
+}
+
+func (cb *CryptoBackend) importKeyJWKEC(jwk map[string]interface{}, algorithmObj js.Value, extractable bool, keyUsages []string) (map[string]interface{}, error) {
+	crv, _ := jwk["crv"].(string)
+	if crv != "P-256" {
+		return nil, fmt.Errorf("only P-256 curve is supported, got %s", crv)
+	}
+	getB64 := func(key string) ([]byte, error) {
+		s, ok := jwk[key].(string)
+		if !ok {
+			return nil, fmt.Errorf("JWK EC missing %s", key)
+		}
+		return base64.RawURLEncoding.DecodeString(s)
+	}
+	x, err := getB64("x")
+	if err != nil {
+		return nil, err
+	}
+	y, err := getB64("y")
+	if err != nil {
+		return nil, err
+	}
+	pub := &ecdsa.PublicKey{
+		Curve: elliptic.P256(),
+		X:     new(big.Int).SetBytes(x),
+		Y:     new(big.Int).SetBytes(y),
+	}
+	if d, ok := jwk["d"].(string); ok && d != "" {
+		db, err := base64.RawURLEncoding.DecodeString(d)
+		if err != nil {
+			return nil, err
+		}
+		priv := &ecdsa.PrivateKey{
+			PublicKey: *pub,
+			D:         new(big.Int).SetBytes(db),
+		}
+		b, err := json.Marshal(map[string]interface{}{
+			"curve": "P-256",
+			"x":     base64.StdEncoding.EncodeToString(priv.PublicKey.X.Bytes()),
+			"y":     base64.StdEncoding.EncodeToString(priv.PublicKey.Y.Bytes()),
+			"d":     base64.StdEncoding.EncodeToString(priv.D.Bytes()),
+		})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{
+			"type":        "private",
+			"extractable": extractable,
+			"algorithm":   "ECDSA",
+			"usages":      keyUsages,
+			"key":         string(b),
+		}, nil
+	}
+	b, err := json.Marshal(map[string]interface{}{
+		"curve": "P-256",
+		"x":     base64.StdEncoding.EncodeToString(pub.X.Bytes()),
+		"y":     base64.StdEncoding.EncodeToString(pub.Y.Bytes()),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]interface{}{
+		"type":        "public",
+		"extractable": extractable,
+		"algorithm":   "ECDSA",
+		"usages":      keyUsages,
+		"key":         string(b),
+	}, nil
 }
 
 // GetRandomValues fills an array with cryptographically random values
@@ -607,6 +922,55 @@ func registerCrypto(ctx *js.Context) {
 		})
 	})
 
+	// ImportKey function
+	mod.Export("importKey", func(args js.Arguments) interface{} {
+		if args.Len() < 5 {
+			return ctx.Throw("importKey requires format, keyData, algorithm, extractable, keyUsages")
+		}
+		format, ok := args.Get(0).(string)
+		if !ok {
+			return ctx.Throw("format must be a string (raw, pkcs8, spki, jwk)")
+		}
+		extractable, ok := args.Get(3).(bool)
+		if !ok {
+			return ctx.Throw("extractable must be a boolean")
+		}
+		var keyUsages []string
+		if usages, ok := args.Get(4).([]interface{}); ok {
+			for _, u := range usages {
+				if s, ok := u.(string); ok {
+					keyUsages = append(keyUsages, s)
+				}
+			}
+		}
+		algorithmObj := args.GetValue(2)
+
+		var keyData []byte
+		if format == "jwk" {
+			jwkGo := ctx.JsToGoValue(args.GetValue(1))
+			var err error
+			keyData, err = json.Marshal(jwkGo)
+			if err != nil {
+				return ctx.Throw("keyData for jwk must be a JsonWebKey object: " + err.Error())
+			}
+		} else {
+			var err error
+			keyData, err = args.GetSafeBuffer(1)
+			if err != nil {
+				return ctx.Throw("keyData must be a BufferSource (ArrayBuffer or TypedArray)")
+			}
+		}
+
+		return ctx.Async(func(async js.Promise) {
+			result, err := backend.ImportKey(format, keyData, algorithmObj, extractable, keyUsages)
+			if err != nil {
+				async.Reject(err.Error())
+				return
+			}
+			async.Resolve(result)
+		})
+	})
+
 	// Sign function
 	mod.Export("sign", func(args js.Arguments) interface{} {
 		if args.Len() < 3 {
@@ -619,7 +983,7 @@ func registerCrypto(ctx *js.Context) {
 		}
 
 		key := args.Get(1)
-		data, err := args.GetBuffer(2)
+		data, err := args.GetSafeBuffer(2)
 		if err != nil {
 			return ctx.Throw("Third argument must be a buffer")
 		}
@@ -646,12 +1010,12 @@ func registerCrypto(ctx *js.Context) {
 		}
 
 		key := args.Get(1)
-		signature, err := args.GetBuffer(2)
+		signature, err := args.GetSafeBuffer(2)
 		if err != nil {
 			return ctx.Throw("Third argument must be a buffer")
 		}
 
-		data, err := args.GetBuffer(3)
+		data, err := args.GetSafeBuffer(3)
 		if err != nil {
 			return ctx.Throw("Fourth argument must be a buffer")
 		}
@@ -678,12 +1042,12 @@ func registerCrypto(ctx *js.Context) {
 		}
 
 		key := args.Get(1)
-		data, err := args.GetBuffer(2)
+		data, err := args.GetSafeBuffer(2)
 		if err != nil {
 			return ctx.Throw("Third argument must be a buffer")
 		}
 
-		iv, err := args.GetBuffer(3)
+		iv, err := args.GetSafeBuffer(3)
 		if err != nil {
 			return ctx.Throw("Fourth argument must be a buffer")
 		}
@@ -710,12 +1074,12 @@ func registerCrypto(ctx *js.Context) {
 		}
 
 		key := args.Get(1)
-		data, err := args.GetBuffer(2)
+		data, err := args.GetSafeBuffer(2)
 		if err != nil {
 			return ctx.Throw("Third argument must be a buffer")
 		}
 
-		iv, err := args.GetBuffer(3)
+		iv, err := args.GetSafeBuffer(3)
 		if err != nil {
 			return ctx.Throw("Fourth argument must be a buffer")
 		}
@@ -741,7 +1105,7 @@ func registerCrypto(ctx *js.Context) {
 			return ctx.Throw("First argument must be a string")
 		}
 
-		data, err := args.GetBuffer(1)
+		data, err := args.GetSafeBuffer(1)
 		if err != nil {
 			return ctx.Throw("Second argument must be a buffer")
 		}
@@ -769,7 +1133,7 @@ func registerCrypto(ctx *js.Context) {
 		}
 
 		// Try to get as buffer first
-		array, err := args.GetBuffer(0)
+		array, err := args.GetSafeBuffer(0)
 		if err != nil {
 			// If not a buffer, try to get as interface{} and convert
 			if arr, ok := arrayArg.([]byte); ok {
