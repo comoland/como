@@ -6,6 +6,7 @@ import (
 
 func Register(ctx *js.Context) {
 	registerTimers(ctx)
+	registerTime(ctx)
 	registerIo(ctx)
 	registerExec(ctx)
 	registerSystem(ctx)

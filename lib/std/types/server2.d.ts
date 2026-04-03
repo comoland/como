@@ -220,7 +220,7 @@ declare module 'std:server2' {
          * Write data to response (streaming)
          * @param data - Data to write (string or Uint8Array)
          */
-        write(data: string | Uint8Array): void
+        write(data: string | Uint8Array | ArrayBuffer): void
 
         /**
          * Set response body (ends response)

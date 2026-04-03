@@ -1,75 +1,29 @@
-const { Readable, Writable }  = require('stream')
-import fs from 'fs'
-import * as all from './tests/runner'
+import { codableClass, codable, Coder } from "codablejson";
 
+@codableClass("Player")
+class Player {
+  @codable() name: string;
+  @codable() score: number;
 
-console.log({ all })
-console.log(fs)
-const bb = require("buffer")
-const r = await fs.readFile('./README.md')
-console.log(r.toString())
-// console.log("xxx", Readable)
-// import * as e from 'stream'
-// import { Readable, Writable } from 'stream';
-// // const m = require("util")
-// // // const process = require("process");
-// console.log(x)
-// // import * as v from 'internal/validators'
-// import * as util from 'util'
-// // console.log(v)
-// // v.validateString(6, 'string')
-// // import process from 'process'
-// // console.log(process.env)
-// // import * as stream from 'stream'
-
-// // console.log(stream)
-setInterval(() => {
-console.log("running")
-}, 1000)
-
-const pender = (fn) => {
-    let ret = undefined;
-    let err;
-    const m = new Promise(async (resolve, reject) => {
-        try {
-            ret = await fn()
-            resolve(ret)
-        } catch(e) {
-            err = e
-            reject(e)
-        }
-    });
-
-    const xx = globalThis.op_sync(m)
-    console.log({  xx })
-    // if (err) {
-    //     throw err
-    // }
-
-    return ret;
+  // Note: constructor is not needed for CodableJSON to work, it is here for convenience of creating instances.
+  constructor(data: Pick<Player, "name" | "score">) {
+    this.name = data.name;
+    this.score = data.score;
+  }
 }
 
-const mm = new Promise((resolve, reject) => {
-    console.log("running 2")
-    setTimeout(() => resolve('ddddddadasdasd'), 2000)
-});
-const rr = () => {
-    console.log("running called 1")
-    return new Promise((resolve, reject) => {
-        console.log("running 2")
-        setTimeout(() => reject(new Error("should")), 2000)
-    });
+@codableClass("GameState")
+class GameState {
+  @codable() players: Set<Player> = new Set();
+  @codable() createdAt = new Date();
+  @codable() activePlayer: Player | null = null;
+
+  addPlayer(player: Player) {
+    this.players.add(player);
+    this.activePlayer = player;
+  }
 }
 
-try {
-    const rb = op_sync(mm)
-
-    // await rr();
-
-    console.log("out xxxxxxxxxxxxxxxxx", rb)
-} catch {}
-
-console.log({ Readable, Writable, bb  })
-const rb2 = pender(rr)
-
-console.log("out xxxxxxxxxxxxxxxxx", rb2)
+// Use your classes naturally
+const gameState = new GameState();
+gameState.addPlayer(new Player({ name: "Alice", score: 100 }));
