@@ -4,6 +4,8 @@ package js
 // #include "bridge.c"
 import "C"
 
+import "fmt"
+
 // Promise is the interface that describes a javascript promise.
 type Promise struct {
 	ctx     *Context
@@ -36,6 +38,11 @@ func (ctx *Context) NewPromise() Promise {
 func (ctx *Context) Async(fn func(async Promise)) Promise {
 	async := ctx.NewPromise()
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				async.Reject(fmt.Sprintf("panic in async: %v", r))
+			}
+		}()
 		fn(async)
 	}()
 

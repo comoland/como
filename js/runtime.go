@@ -16,6 +16,7 @@ type JSRunTime struct {
 	mainThread      bool
 	classFunctionId uint32
 	classObjectId   uint32
+	infoStr         *C.char // Store runtime info string for potential cleanup
 }
 
 func NewRuntime() *JSRunTime {
@@ -128,7 +129,6 @@ func (runtime *JSRunTime) NewContext() *Context {
 		proxy:         proxy,
 		finalizers:    finalizer,
 		asyncIterator: asyncIterator,
-		values:        make(map[string]Value),
 		modules:       make(map[string]*Module),
 		StackFormatter: func(stack string) string {
 			return stack
@@ -168,7 +168,9 @@ func (runtime *JSRunTime) SetMaxStackSize(size int64) {
 
 // SetRuntimeInfo sets the runtime identification string
 func (runtime *JSRunTime) SetRuntimeInfo(info string) {
-	C.JS_SetRuntimeInfo(runtime.rt, C.CString(info))
+	cStr := C.CString(info)
+	runtime.infoStr = cStr // Store for potential cleanup
+	C.JS_SetRuntimeInfo(runtime.rt, cStr)
 }
 
 // SetStripInfo sets debug stripping flags

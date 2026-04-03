@@ -5,21 +5,14 @@ package js
 import "C"
 
 import (
-	// "fmt"
-
-	"strconv"
 	"unsafe"
 )
 
 type Value struct {
-	AutoRelease bool
-	isFree      bool
-	id          string
-	ctx         *Context
-	c           C.JSValue
+	isFree bool
+	ctx    *Context
+	c      C.JSValue
 }
-
-var num1 = 0
 
 func int64FromValue(value interface{}) int64 {
 	switch v := value.(type) {
@@ -61,24 +54,10 @@ func (ctx *Context) Value(v C.JSValue) Value {
 }
 
 func (val Value) AutoFree() Value {
-	if val.AutoRelease == true {
-		return val
-	}
+	val.ctx.OnExit(func() {
+		val.Free()
+	})
 
-	// for _, value := range val.ctx.values {
-	// 	if value.c == val.c {
-	// 		fmt.Println("found no auto free value")
-	// 		return val
-	// 	}
-	// }
-
-	ctx := val.ctx
-	ctx.Lock()
-	num1 = num1 + 1
-	id := strconv.Itoa(num1)
-	val = Value{ctx: val.ctx, c: val.c, AutoRelease: true, id: id}
-	ctx.values[id] = val
-	ctx.Unlock()
 	return val
 }
 
@@ -358,10 +337,6 @@ func (v Value) String() string {
 }
 
 func (v Value) Dup() Value {
-	if v.AutoRelease == true {
-		return Value{ctx: v.ctx, c: v.ctx.DupValue(v.c)}.AutoFree()
-	}
-
 	return Value{ctx: v.ctx, c: v.ctx.DupValue(v.c)}
 }
 
@@ -371,16 +346,7 @@ func (val Value) Free() Value {
 	}
 
 	val.isFree = true
-	if val.AutoRelease == true {
-		_, ok := val.ctx.values[val.id]
-		if ok {
-			delete(val.ctx.values, val.id)
-			val.ctx.FreeValue(val.c)
-		}
-	} else {
-		val.ctx.FreeValue(val.c)
-	}
-
+	val.ctx.FreeValue(val.c)
 	return val
 }
 

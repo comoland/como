@@ -45,9 +45,6 @@ type Context struct {
 	// modules
 	modules map[string]*Module
 
-	//values
-	values map[string]Value
-
 	// this will hold already processed modules as externals
 	// if esbuild handled a file
 	externals []string
@@ -990,10 +987,6 @@ func (ctx *Context) GC() {
 func (ctx *Context) Free() {
 	for _, cb := range ctx.onExit {
 		cb()
-	}
-
-	for _, value := range ctx.values {
-		value.Free()
 	}
 
 	// C.JS_RunGC(ctx.rt)

@@ -32,7 +32,7 @@ import (
 )
 
 var (
-	mutex             sync.Mutex
+	functionMutex     sync.Mutex
 	function_class_id C.JSClassID
 )
 
@@ -51,15 +51,6 @@ func (ctx *Context) JsFunction(val C.JSValue) Function {
 	o.ctx = ctx
 	o.c = val
 	return o
-}
-
-func (fn *Function) AutoFree() *Function {
-	if fn.this != nil {
-		fn.this.AutoFree()
-	}
-
-	fn.Value = fn.Value.AutoFree()
-	return fn
 }
 
 // TODO: implement js class constructor
@@ -183,6 +174,8 @@ func _go_js_function_finalizer(rt *C.JSRuntime, val C.JSValue) {
 
 func (ctx *Context) Function(fn callBackFn) *Function {
 	runtime := ctx.runtime
+
+	functionMutex.Lock()
 	if runtime.classFunctionId == 0 {
 		s := &C.JS_Function_Struct
 		s.finalizer = (*C.JSClassFinalizer)(C._go_js_function_finalizer)
@@ -190,9 +183,11 @@ func (ctx *Context) Function(fn callBackFn) *Function {
 		id := C.JS_NewClassID((*C.uint)(&runtime.classFunctionId))
 		i := C.JS_NewClass(C.JS_GetRuntime(ctx.c), id, s)
 		if i != 0 {
+			functionMutex.Unlock()
 			panic("error creating class object")
 		}
 	}
+	functionMutex.Unlock()
 
 	o := &Function{
 		goFunc: fn,
