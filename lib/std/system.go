@@ -91,7 +91,7 @@ func stopPprofServer() error {
 // system: expose memory, goroutines, gc trigger and a pprof helper
 func registerSystem(ctx *js.Context) {
 
-	mod := ctx.NewModule("std:system")
+	mod := ctx.NewModule("std:system.go")
 
 	// memory(): { Alloc, TotalAlloc, Sys, NumGC, HeapAlloc, HeapSys, ... }
 	mod.Export("memory", func(_ js.Arguments) interface{} {
@@ -112,6 +112,32 @@ func registerSystem(ctx *js.Context) {
 		}
 	})
 
+	// processMemory(): Node.js-compatible memory usage API
+	// heapUsed/heapTotal/rss: Go runtime (bridge, modules). ArrayBuffers live in QuickJS/C — see quickjsMemoryUsed, external.
+	mod.Export("processMemory", func(_ js.Arguments) interface{} {
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+
+		numGoroutines := runtime.NumGoroutine()
+		qjs := ctx.QuickJSMemoryUsage()
+
+		return map[string]interface{}{
+			"rss":               m.Sys,
+			"heapTotal":         m.HeapSys,
+			"heapUsed":          m.HeapAlloc,
+			"external":          qjs["binaryObjectSize"],
+			"arrayBuffers":      qjs["binaryObjectSize"],
+			"quickjsMallocSize": qjs["mallocSize"],
+			"quickjsStrSize":    qjs["strSize"],
+			"quickjsMemoryUsed": qjs["memoryUsedSize"],
+			"goroutines":        numGoroutines,
+			"numGC":             m.NumGC,
+			"totalAlloc":        m.TotalAlloc,
+			"mallocs":           m.Mallocs,
+			"frees":             m.Frees,
+		}
+	})
+
 	// goroutines(): number
 	mod.Export("goroutines", func(_ js.Arguments) interface{} {
 		return runtime.NumGoroutine()
@@ -120,12 +146,12 @@ func registerSystem(ctx *js.Context) {
 	// gc(): trigger a GC
 	mod.Export("gc", func(_ js.Arguments) interface{} {
 		runtime.GC()
+		ctx.GC()
 		return nil
 	})
 
 	// pprof namespace
 	pp := ctx.Object()
-	defer pp.Free()
 	mod.Export("pprof", pp)
 
 	// pprof.start(portString) -> Promise
