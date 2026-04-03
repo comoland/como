@@ -2,7 +2,7 @@ import { describe, assert, expect } from './runner';
 // @ts-ignore runtime module provided by Como
 import { Reader, Writer, readerFromCallback, writerFromCallback, getReaderHandle, getWriterHandle } from 'std:io';
 
-const ascii = (value: string) => new Uint8Array([...value].map((char) => char.charCodeAt(0) & 0xff));
+const ascii = (value: string) => new Uint8Array([...value].map(char => char.charCodeAt(0) & 0xff));
 
 const toArray = (value: Uint8Array | null) => (value == null ? null : Array.from(value));
 
@@ -65,10 +65,7 @@ describe('std:io', async ({ test }) => {
         await writer.close();
         assert.ok(writer.closed);
 
-        expectArrayDeepEqual(writes, [
-            Array.from(ascii('hi')),
-            Array.from(ascii(' there')),
-        ]);
+        expectArrayDeepEqual(writes, [Array.from(ascii('hi')), Array.from(ascii(' there'))]);
     });
 
     test('Reader.pipeTo transfers all data into Writer', async () => {
@@ -84,11 +81,7 @@ describe('std:io', async ({ test }) => {
         await reader.close();
         await writer.close();
 
-        expectArrayDeepEqual(collected, [
-            Array.from(ascii('foo')),
-            Array.from(ascii('bar')),
-            Array.from(ascii('baz')),
-        ]);
+        expectArrayDeepEqual(collected, [Array.from(ascii('foo')), Array.from(ascii('bar')), Array.from(ascii('baz'))]);
     });
 
     test('Reader async iterator streams until completion', async () => {
@@ -145,22 +138,19 @@ describe('std:io', async ({ test }) => {
         await writerStream.write(' adapters');
         await writerStream.close();
 
-        expectArrayDeepEqual(chunks, [
-            Array.from(ascii('stream')),
-            Array.from(ascii(' adapters')),
-        ]);
+        expectArrayDeepEqual(chunks, [Array.from(ascii('stream')), Array.from(ascii(' adapters'))]);
     });
 
     test('typed array view respects byte offset', async () => {
         const raw = new Uint8Array([0x61, 0x62, 0x63, 0x64]); // "abcd"
-        const view = raw.subarray(1, 3);                      // should be "bc"
+        const view = raw.subarray(1, 3); // should be "bc"
 
         const reader = readerFromCallback(() => {
             return { chunk: view, done: true };
         });
 
         const chunk = await reader.read();
-        expect(new TextDecoder().decode(chunk!)).toBe('bc');   // passes only with GetTypedArray
+        expect(new TextDecoder().decode(chunk!)).toBe('bc'); // passes only with GetTypedArray
         expect(await reader.read()).toBe(null);
     });
 });

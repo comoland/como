@@ -14,7 +14,7 @@ describe('std:system - memory basics', async ({ test }) => {
         console.log('Memory usage:', {
             rss: formatBytes(mem.rss),
             heapUsed: formatBytes(mem.heapUsed),
-            heapTotal: formatBytes(mem.heapTotal),
+            heapTotal: formatBytes(mem.heapTotal)
         });
     });
 
@@ -30,7 +30,7 @@ describe('std:system - memory basics', async ({ test }) => {
         console.log('Memory stats:', {
             Alloc: formatBytes(stats.Alloc),
             TotalAlloc: formatBytes(stats.TotalAlloc),
-            NumGC: stats.NumGC,
+            NumGC: stats.NumGC
         });
     });
 
@@ -120,9 +120,6 @@ describe('std:system - goroutine tracking', async ({ test }) => {
         console.log(`Goroutines: ${initialCount} -> ${finalCount}`);
 
         // Count should be similar (within 5) after cleanup
-        assert.ok(
-            Math.abs(finalCount - initialCount) < 5,
-            'Goroutine count should be similar after async cleanup'
-        );
+        assert.ok(Math.abs(finalCount - initialCount) < 5, 'Goroutine count should be similar after async cleanup');
     });
 });

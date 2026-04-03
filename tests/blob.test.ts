@@ -13,7 +13,7 @@ async function assertArrayBufferEquals(actual: ArrayBuffer, expected: Uint8Array
 }
 
 // Test categories
-describe("Blob", async ({ test }) => {
+describe('Blob', async ({ test }) => {
     test('Test 1: Basic Blob Creation from String', async () => {
         const blob = new Blob([Buffer.from('Hello World')]);
         assert.equal(blob.size, 11, 'Blob size should be 11');
@@ -117,7 +117,11 @@ describe("Blob", async ({ test }) => {
         assert.ok(buffer instanceof ArrayBuffer, 'Should return ArrayBuffer');
         assert.equal(buffer.byteLength, 5, 'ArrayBuffer size should be 5');
 
-        await assertArrayBufferEquals(buffer, new Uint8Array([72, 101, 108, 108, 111]), 'ArrayBuffer content should match');
+        await assertArrayBufferEquals(
+            buffer,
+            new Uint8Array([72, 101, 108, 108, 111]),
+            'ArrayBuffer content should match'
+        );
     });
 
     test('Test 11: bytes() method', async () => {
@@ -249,8 +253,8 @@ describe("Blob", async ({ test }) => {
     test('Test 22: TypedArray Views', () => {
         const buffer = new ArrayBuffer(16);
         const int32View = new Int32Array(buffer);
-        int32View[0] = 0x48656C6C; // "lleH" in little-endian
-        int32View[1] = 0x6F57206F; // "oW o" in little-endian
+        int32View[0] = 0x48656c6c; // "lleH" in little-endian
+        int32View[1] = 0x6f57206f; // "oW o" in little-endian
 
         const blob = new Blob([int32View]);
         assert.equal(blob.size, 16, 'Blob from Int32Array should include full buffer');
@@ -279,13 +283,7 @@ describe("Blob", async ({ test }) => {
         const blob = new Blob(['Test Data']);
 
         // Perform multiple concurrent reads
-        const promises = [
-            blob.text(),
-            blob.arrayBuffer(),
-            blob.bytes(),
-            blob.slice(0, 4).text(),
-            blob.slice(5).text()
-        ];
+        const promises = [blob.text(), blob.arrayBuffer(), blob.bytes(), blob.slice(0, 4).text(), blob.slice(5).text()];
 
         const results = await Promise.all(promises);
 
@@ -304,4 +302,4 @@ describe("Blob", async ({ test }) => {
             assert.ok(e instanceof TypeError, 'createObjectURL should throw TypeError for non-blob');
         }
     });
-})
+});

@@ -16,18 +16,18 @@ declare module 'como:sqlite' {
      */
     export interface ExecResult {
         /** The last inserted row ID (0 if not applicable) */
-        lastInsertId: number
+        lastInsertId: number;
         /** Number of rows affected by the operation */
-        rowsAffected: number
+        rowsAffected: number;
         /** Error message if operation failed, null on success */
-        error: string | null
+        error: string | null;
     }
 
     /**
      * Record type representing a database row
      * Keys are column names, values are the column data
      */
-    export type TRecord = Record<string, any>
+    export type TRecord = Record<string, any>;
 
     /**
      * Result object from query2 that provides streaming capabilities
@@ -38,7 +38,7 @@ declare module 'como:sqlite' {
          * @param writer - Callback function that receives each record as it's fetched
          * @returns Promise that resolves when streaming is complete
          */
-        stream(writer: (record: TRecord) => void): Promise<void>
+        stream(writer: (record: TRecord) => void): Promise<void>;
     }
 
     /**
@@ -52,7 +52,7 @@ declare module 'como:sqlite' {
          * @param bindArgs - Optional bind parameters for the statement
          * @returns Promise resolving to execution result
          */
-        (sql: string, ...bindArgs: any[]): Promise<ExecResult>
+        (sql: string, ...bindArgs: any[]): Promise<ExecResult>;
 
         /**
          * Synchronous version of exec
@@ -61,7 +61,7 @@ declare module 'como:sqlite' {
          * @param bindArgs - Optional bind parameters for the statement
          * @returns Execution result (synchronous)
          */
-        sync(sql: string, ...bindArgs: any[]): ExecResult
+        sync(sql: string, ...bindArgs: any[]): ExecResult;
     }
 
     /**
@@ -73,12 +73,12 @@ declare module 'como:sqlite' {
          * Commits the transaction
          * @throws Error if commit fails
          */
-        commit(): void
+        commit(): void;
 
         /**
          * Rolls back the transaction
          */
-        rollBack(): void
+        rollBack(): void;
 
         /**
          * Executes a SELECT query and returns all matching rows
@@ -86,13 +86,13 @@ declare module 'como:sqlite' {
          * @param bindArgs - Optional bind parameters for the query
          * @returns Promise resolving to an array of record objects
          */
-        query(sql: string, ...bindArgs: any[]): Promise<TRecord[]>
+        query(sql: string, ...bindArgs: any[]): Promise<TRecord[]>;
 
         /**
          * Executes a SQL statement (INSERT, UPDATE, DELETE, etc.)
          * Can be called directly (returns Promise) or via .sync (returns synchronously)
          */
-        exec: ExecFunction
+        exec: ExecFunction;
     }
 
     /**
@@ -103,19 +103,19 @@ declare module 'como:sqlite' {
         /**
          * Closes the database connection
          */
-        close(): void
+        close(): void;
 
         /**
          * Begins a new transaction
          * @returns Transaction object for executing statements within the transaction
          */
-        begin(): Transaction
+        begin(): Transaction;
 
         /**
          * Executes a SQL statement (INSERT, UPDATE, DELETE, etc.)
          * Can be called directly (returns Promise) or via .sync (returns synchronously)
          */
-        exec: ExecFunction
+        exec: ExecFunction;
 
         /**
          * Executes a SELECT query and returns all matching rows
@@ -123,7 +123,7 @@ declare module 'como:sqlite' {
          * @param bindArgs - Optional bind parameters for the query
          * @returns Promise resolving to an array of record objects
          */
-        query(sql: string, ...bindArgs: any[]): Promise<TRecord[]>
+        query(sql: string, ...bindArgs: any[]): Promise<TRecord[]>;
 
         /**
          * Executes a SELECT query with streaming support
@@ -132,7 +132,7 @@ declare module 'como:sqlite' {
          * @param bindArgs - Optional bind parameters for the query
          * @returns QueryStreamResult object with stream method
          */
-        query2(sql: string, ...bindArgs: any[]): QueryStreamResult
+        query2(sql: string, ...bindArgs: any[]): QueryStreamResult;
     }
 
     /**
@@ -153,7 +153,7 @@ declare module 'como:sqlite' {
          * const db = sqlite.database("sqlite3", "file:test.db?cache=shared&mode=rwc")
          * ```
          */
-        database(driver: string, options: string): Database
+        database(driver: string, options: string): Database;
 
         /**
          * Registers a custom SQLite driver with extensions
@@ -166,7 +166,7 @@ declare module 'como:sqlite' {
          * sqlite.register("sqlite3_ext", ["json1", "fts5"])
          * ```
          */
-        register(name: string, extensions: string[]): void
+        register(name: string, extensions: string[]): void;
     }
 
     /**
@@ -178,7 +178,6 @@ declare module 'como:sqlite' {
      * const db = sqlite.database("sqlite3", "file:app.db")
      * ```
      */
-    const sqlite: SQLiteModule
-    export default sqlite
+    const sqlite: SQLiteModule;
+    export default sqlite;
 }
-

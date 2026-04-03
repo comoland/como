@@ -225,5 +225,4 @@ describe('timers', async ({ test }) => {
         await p.promise;
         assert.equal(r, 10);
     });
-
 });

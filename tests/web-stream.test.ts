@@ -1,6 +1,6 @@
 import { describe, assert } from './runner';
 
-describe("ReadableStream basics", async ({ test }) => {
+describe('ReadableStream basics', async ({ test }) => {
     test('ReadableStream should be available', () => {
         assert.ok(ReadableStream, 'ReadableStream should be available');
         assert.equal(typeof ReadableStream, 'function', 'ReadableStream should be a constructor');
@@ -113,7 +113,7 @@ describe("ReadableStream basics", async ({ test }) => {
     });
 });
 
-describe("ReadableStream advanced", async ({ test }) => {
+describe('ReadableStream advanced', async ({ test }) => {
     test('ReadableStream should support pipeTo', async () => {
         const chunks: any[] = [];
 
@@ -215,7 +215,7 @@ describe("ReadableStream advanced", async ({ test }) => {
     });
 });
 
-describe("WritableStream", async ({ test }) => {
+describe('WritableStream', async ({ test }) => {
     test('WritableStream should be available', () => {
         assert.ok(WritableStream, 'WritableStream should be available');
         assert.equal(typeof WritableStream, 'function', 'WritableStream should be a constructor');
@@ -288,7 +288,7 @@ describe("WritableStream", async ({ test }) => {
     });
 });
 
-describe("TransformStream", async ({ test }) => {
+describe('TransformStream', async ({ test }) => {
     test('TransformStream should be available', () => {
         assert.ok(TransformStream, 'TransformStream should be available');
         assert.equal(typeof TransformStream, 'function', 'TransformStream should be a constructor');
@@ -378,7 +378,7 @@ describe("TransformStream", async ({ test }) => {
     });
 });
 
-describe("Byte streams", async ({ test }) => {
+describe('Byte streams', async ({ test }) => {
     test('ReadableStream with type "bytes" should work', async () => {
         const stream = new ReadableStream({
             type: 'bytes',

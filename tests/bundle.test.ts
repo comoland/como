@@ -2,7 +2,7 @@ import { describe, assert } from './runner';
 import path from 'path';
 import * as esbuild from 'como:build';
 
-describe("bundle basics", async ({ test }) => {
+describe('bundle basics', async ({ test }) => {
     test('bundle', async () => {
         const file = path.resolve(import.meta.dir, './fixtures/bundle.ts');
         const ret = await esbuild.build({
@@ -201,7 +201,7 @@ describe("bundle basics", async ({ test }) => {
                 {
                     name: 'json-loader',
                     setup: build => {
-                        build.onResolve({ filter: '\.json$' }, o => {
+                        build.onResolve({ filter: '.json$' }, o => {
                             return {
                                 path: o.path,
                                 namespace: 'json',
@@ -209,7 +209,7 @@ describe("bundle basics", async ({ test }) => {
                             };
                         });
 
-                        build.onLoad({ filter: '\.json$', namespace: 'json' }, o => {
+                        build.onLoad({ filter: '.json$', namespace: 'json' }, o => {
                             return {
                                 contents: JSON.stringify({ message: 'Hello from JSON!' }),
                                 loader: esbuild.loader.json
@@ -306,10 +306,7 @@ describe("bundle basics", async ({ test }) => {
 
     test('bundle with multiple entry points', async () => {
         const ret = await esbuild.build({
-            entryPoints: [
-                './tests/fixtures/bundle.ts',
-                './tests/fixtures/bundle2.ts'
-            ],
+            entryPoints: ['./tests/fixtures/bundle.ts', './tests/fixtures/bundle2.ts'],
             bundle: true,
             plugins: [
                 {
@@ -384,4 +381,4 @@ describe("bundle basics", async ({ test }) => {
         assert.ok(ret[0].content.includes('   '));
         assert.ok(ret[0].content.includes('function testFunction()'));
     });
-})
+});

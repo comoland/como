@@ -44,10 +44,7 @@ export const Semaphore = (maxConcurrentRequests = 1) => {
     };
 };
 
-export const poolManager = async <T extends any>(
-    maxConcurrentRequests: number,
-    fn: () => Promise<T>
-) => {
+export const poolManager = async <T extends any>(maxConcurrentRequests: number, fn: () => Promise<T>) => {
     const clients: Array<Awaited<T>> = [];
     const sema = Semaphore(maxConcurrentRequests);
 

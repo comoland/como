@@ -11,7 +11,7 @@ describe('fs basic file operations', async ({ test }) => {
         await fs.writeFile(testFile, Buffer.from(testContent));
 
         const data = await fs.readFile(testFile);
-        console.log(data)
+        console.log(data);
         assert.ok(Buffer.isBuffer(data), 'readFile should return Buffer');
         assert.equal(data.toString(), testContent, 'readFile should read correct content');
 
@@ -101,7 +101,7 @@ describe('fs basic file operations', async ({ test }) => {
         await fs.unlink(testFile).catch(() => {});
 
         const testContent = 'Test write';
-        const fh = await fs.open(testFile, "wx+");
+        const fh = await fs.open(testFile, 'wx+');
         await fh.write(Buffer.from(testContent));
 
         const exists = await fs.exists(testFile);
@@ -120,9 +120,9 @@ describe('fs basic file operations', async ({ test }) => {
         const initialContent = 'Initial';
         const appendContent = 'Appended';
 
-        await fs.writeFile(testFile, "");
+        await fs.writeFile(testFile, '');
 
-        const fh = await fs.open(testFile, 'w+')
+        const fh = await fs.open(testFile, 'w+');
         await fh.write(Buffer.from(initialContent));
         await fh.write(Buffer.from(appendContent));
 
@@ -550,4 +550,3 @@ describe('fs error handling', async ({ test }) => {
         assert.ok(error, 'stat should throw error for non-existent file');
     });
 });
-

@@ -7,7 +7,7 @@ export type FakeTypes = {
     Str: string;
 };
 
-describe("captureStack", async ({ test }) => {
+describe('captureStack', async ({ test }) => {
     // this test depend on the exact line number
     // of the error place
     test('captureStackTrace should capture stack trace', async () => {
@@ -305,8 +305,8 @@ describe("captureStack", async ({ test }) => {
     });
 
     test('Multiple errors in sequence should have separate stacks', () => {
-        let stack1: string = '';
-        let stack2: string = '';
+        let stack1 = '';
+        let stack2 = '';
 
         function error1() {
             throw new Error('first error');
@@ -335,7 +335,7 @@ describe("captureStack", async ({ test }) => {
     });
 
     test('Error in setTimeout should have stack trace', async () => {
-        return new Promise((resolve) => {
+        return new Promise(resolve => {
             setTimeout(() => {
                 try {
                     throw new Error('timeout error');
@@ -349,7 +349,7 @@ describe("captureStack", async ({ test }) => {
     });
 
     test('Error in setImmediate should have stack trace', async () => {
-        return new Promise((resolve) => {
+        return new Promise(resolve => {
             setImmediate(() => {
                 try {
                     throw new Error('immediate error');
@@ -361,4 +361,4 @@ describe("captureStack", async ({ test }) => {
             });
         });
     });
-})
+});

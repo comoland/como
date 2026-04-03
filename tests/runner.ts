@@ -1,17 +1,17 @@
 import { colors, expect, assert, sleep, timeThis, promiso } from '../test/mod';
-export { sleep, assert, expect, timeThis, promiso }
+
+export { sleep, assert, expect, timeThis, promiso };
 /* eslint-disable no-console */
 
-type TestFunction = (ctx: { expect: typeof expect; assert: typeof assert, done: () => void }) => Promise<any> | any;
+type TestFunction = (ctx: { expect: typeof expect; assert: typeof assert; done: () => void }) => Promise<any> | any;
 export const test = (name: string, fn: TestFunction, options?: { timeout?: number }) => {
-    describe("X", async ({ test }) => {
-        test(name, fn, options)
-    })
+    describe('X', async ({ test }) => {
+        test(name, fn, options);
+    });
 };
 
 test.only = test;
 test.skip = test;
-
 
 const clearLastLine = (num = 1) => {
     process.stdout.write(`\x1b[${num}A`); // Move cursor up one line
@@ -39,39 +39,39 @@ const write = (str: string) => {
 
 let GLOBAL_PARALL_TESTS = Number(process.env.TEST_PARALLEL ?? 1);
 let allTestsFinished = false;
-const startTime = Date.now()
+const startTime = Date.now();
 let tim: any = null;
-let currentRunningTests : ITest[] = [];
+let currentRunningTests: ITest[] = [];
 
 const statuses = {
     done: {
-        symbol: () => colors.green('✓'),
+        symbol: () => colors.green('✓')
     },
     error: {
-        symbol: () => colors.red('✗'),
+        symbol: () => colors.red('✗')
     },
     pending: {
-        symbol: () => colors.red('|'),
+        symbol: () => colors.red('|')
     },
     running: {
-        symbol: () => colors.cyan( ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'][Math.floor(Date.now() / 100) % 10]),
+        symbol: () => colors.cyan(['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'][Math.floor(Date.now() / 100) % 10])
     },
     skipped: {
-        symbol: () => colors.gray('⊘'),
+        symbol: () => colors.gray('⊘')
     }
-}
+};
 
 function printTestResult(test: ITest) {
-    let formatTestName = colors.white(test.name)
-    let suiteName =  test.suiteName ? colors.gray(` ${test.suiteName} > `) : ' ';
+    let formatTestName = colors.white(test.name);
+    let suiteName = test.suiteName ? colors.gray(` ${test.suiteName} > `) : ' ';
 
-    if (test.status === "skipped") {
-        formatTestName = colors.gray().strikethrough(test.name)
-    } else if (test.status === "running") {
-        formatTestName = colors.gray(test.name)
+    if (test.status === 'skipped') {
+        formatTestName = colors.gray().strikethrough(test.name);
+    } else if (test.status === 'running') {
+        formatTestName = colors.gray(test.name);
     }
 
-    let duration = test.status === "skipped" || test.status === "running" ? '' : colors.gray(` (${test.duration}ms)`);
+    let duration = test.status === 'skipped' || test.status === 'running' ? '' : colors.gray(` (${test.duration}ms)`);
 
     write(` ${statuses[test.status].symbol()}` + suiteName + formatTestName + duration + '\n');
 
@@ -80,22 +80,22 @@ function printTestResult(test: ITest) {
         const errorMessage = test.error.message || String(test.error);
         write(colors.red('    ' + errorMessage) + '\n');
 
-        const {message, ...rest} = (test.error ?? {}) as any;
+        const { message, ...rest } = (test.error ?? {}) as any;
         const err = test.error as any;
         const { details } = err;
         delete err.details;
         console.log(err);
         if (details) {
-            console.log(details)
+            console.log(details);
         }
     }
 }
 
 function printFinalSummary() {
-    const totalTests = suites.map((suite) => suite.tests).flat();
-    const passedTests = totalTests.filter((t) => t.status === "done");
-    const failedTests = totalTests.filter((t) => t.status === "error");
-    const skippedTests = totalTests.filter((t) => t.status === "skipped");
+    const totalTests = suites.map(suite => suite.tests).flat();
+    const passedTests = totalTests.filter(t => t.status === 'done');
+    const failedTests = totalTests.filter(t => t.status === 'error');
+    const skippedTests = totalTests.filter(t => t.status === 'skipped');
     const totalDuration = Date.now() - startTime;
 
     write('\n' + '─'.repeat(70) + '\n');
@@ -118,7 +118,7 @@ function printFinalSummary() {
         process.exit(1);
     } else {
         write(colors.green('All tests passed!\n\n'));
-        clearInterval(tim)
+        clearInterval(tim);
     }
 }
 
@@ -137,33 +137,33 @@ export function run(parallel = GLOBAL_PARALL_TESTS) {
         suites = onlySuites;
     }
 
-    let totalTests = suites.map((suite) => suite.tests).flat();
-    let runningTests = totalTests.filter((t) => t.status === "running");
+    let totalTests = suites.map(suite => suite.tests).flat();
+    let runningTests = totalTests.filter(t => t.status === 'running');
     let runningTestsCounter = runningTests.length;
 
     const clearRunning = () => {
-        if (tim) clearInterval(tim)
+        if (tim) clearInterval(tim);
         currentRunningTests.forEach(() => {
-            clearLastLine()
-        })
-    }
+            clearLastLine();
+        });
+    };
 
     const printRunning = () => {
-        currentRunningTests.forEach((test) => {
+        currentRunningTests.forEach(test => {
             printTestResult(test);
-        })
+        });
 
         if (tim) clearInterval(tim);
         tim = setInterval(() => {
             currentRunningTests.forEach(() => {
-                clearLastLine()
-            })
+                clearLastLine();
+            });
 
-            currentRunningTests.forEach((test) => {
+            currentRunningTests.forEach(test => {
                 printTestResult(test);
-            })
+            });
         }, 250);
-    }
+    };
 
     const handleTestRun = (test: ITest, error?: Error) => {
         if (error) {
@@ -176,9 +176,9 @@ export function run(parallel = GLOBAL_PARALL_TESTS) {
         test.duration = Date.now() - test.startTime;
 
         // Recalculate after this test finishes
-        const allTests = suites.map((suite) => suite.tests).flat();
-        const stillRunning = allTests.filter((t) => t.status === "running");
-        const stillPending = allTests.filter((t) => t.status === "pending");
+        const allTests = suites.map(suite => suite.tests).flat();
+        const stillRunning = allTests.filter(t => t.status === 'running');
+        const stillPending = allTests.filter(t => t.status === 'pending');
 
         clearRunning();
 
@@ -199,7 +199,7 @@ export function run(parallel = GLOBAL_PARALL_TESTS) {
     clearRunning();
     for (let suite of suites) {
         for (let test of suite.tests) {
-            if (test.status !== 'pending' && test.status !== "skipped") {
+            if (test.status !== 'pending' && test.status !== 'skipped') {
                 continue;
             }
 
@@ -207,7 +207,7 @@ export function run(parallel = GLOBAL_PARALL_TESTS) {
                 break;
             }
 
-            if (test.status === "skipped") {
+            if (test.status === 'skipped') {
                 if (test.reported) {
                     continue;
                 }
@@ -223,13 +223,14 @@ export function run(parallel = GLOBAL_PARALL_TESTS) {
             test.duration = 0;
 
             currentRunningTests.push(test);
-            let error: any = null
+            let error: any = null;
             test.fn({ expect, assert })
                 .catch((err: any) => {
                     error = err;
-                }).finally(() => {
+                })
+                .finally(() => {
                     const previousRunning = currentRunningTests.length;
-                    currentRunningTests = currentRunningTests.filter((t) => t !== test);
+                    currentRunningTests = currentRunningTests.filter(t => t !== test);
                     if (previousRunning - currentRunningTests.length === 1) {
                         clearLastLine();
                     }
@@ -239,18 +240,13 @@ export function run(parallel = GLOBAL_PARALL_TESTS) {
         }
     }
 
-    printRunning()
+    printRunning();
 }
 
 export async function describe(
     name: string,
-    fn: (ctx: {
-        test: typeof test;
-        assert: typeof assert;
-        expect: typeof expect;
-    }) => Promise<void>
+    fn: (ctx: { test: typeof test; assert: typeof assert; expect: typeof expect }) => Promise<void>
 ) {
-
     let suiteName = name;
     let _id = 0;
     const tests: any[] = [];
@@ -262,14 +258,14 @@ export async function describe(
             let promise = Promise.resolve();
 
             const done = () => {
-                p.resolve()
-            }
+                p.resolve();
+            };
 
             ctx.done = done;
             const proxiedObject = new Proxy(ctx, {
-                get: function(target: any, prop: any, receiver: any) {
+                get: function (target: any, prop: any, receiver: any) {
                     if (prop === 'done') {
-                        promise= p.promise;
+                        promise = p.promise;
                     }
                     return Reflect.get(target, prop, receiver);
                 }
@@ -283,11 +279,11 @@ export async function describe(
                 try {
                     await fnCopy(proxiedObject);
                     await promise;
-                    resolve(null)
+                    resolve(null);
                 } catch (e) {
                     reject(e);
                 } finally {
-                    clearTimeout(t)
+                    clearTimeout(t);
                 }
             });
         };

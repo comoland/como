@@ -1,8 +1,8 @@
 import { test, describe, assert } from './runner';
+
 // import { createServer } from 'http';
 
-
-describe("fetch basics", async ({ test }) => {
+describe('fetch basics', async ({ test }) => {
     test.skip('fetch requests', async () => {
         // Create a test server
         const server = createServer((req, res) => {
@@ -30,7 +30,7 @@ describe("fetch basics", async ({ test }) => {
             }
         });
 
-        await new Promise<void>((resolve) => {
+        await new Promise<void>(resolve => {
             server.listen(8080, () => {
                 resolve();
             });
@@ -40,35 +40,35 @@ describe("fetch basics", async ({ test }) => {
         const baseUrl = `http://localhost:${port}`;
 
         // try {
-            // Test GET request
-            const getResponse = await fetch(`${baseUrl}/test`, { method: 'GET' });
-            const getData = await getResponse.json();
-            assert.equal(getData, { message: 'test response' });
+        // Test GET request
+        const getResponse = await fetch(`${baseUrl}/test`, { method: 'GET' });
+        const getData = await getResponse.json();
+        assert.equal(getData, { message: 'test response' });
 
-            // Test POST request
-            const postResponse = await fetch(`${baseUrl}/test`, {
-                method: 'POST',
-                body: 'test body'
-            });
-            const postData = await postResponse.json();
-            assert.equal(postData, { message: 'test response' });
+        // Test POST request
+        const postResponse = await fetch(`${baseUrl}/test`, {
+            method: 'POST',
+            body: 'test body'
+        });
+        const postData = await postResponse.json();
+        assert.equal(postData, { message: 'test response' });
 
-            // Test redirect
-            const redirectResponse = await fetch(`${baseUrl}/redirect`, {
-                redirect: 'follow'
-            });
-            const redirectData = await redirectResponse.json();
-            assert.equal(redirectData, { message: 'test response' });
+        // Test redirect
+        const redirectResponse = await fetch(`${baseUrl}/redirect`, {
+            redirect: 'follow'
+        });
+        const redirectData = await redirectResponse.json();
+        assert.equal(redirectData, { message: 'test response' });
 
-            // Test error response
-            const errorResponse = await fetch(`${baseUrl}/error`, { method: 'GET' });
-            const errorText = await errorResponse.text();
-            assert.equal(errorText, 'error response');
+        // Test error response
+        const errorResponse = await fetch(`${baseUrl}/error`, { method: 'GET' });
+        const errorText = await errorResponse.text();
+        assert.equal(errorText, 'error response');
 
-            // Test timeout
-            const timeoutResponse = await fetch(`${baseUrl}/timeout`, { method: 'GET' });
-            const timeoutText = await timeoutResponse.text();
-            assert.equal(timeoutText, 'timeout response');
+        // Test timeout
+        const timeoutResponse = await fetch(`${baseUrl}/timeout`, { method: 'GET' });
+        const timeoutText = await timeoutResponse.text();
+        assert.equal(timeoutText, 'timeout response');
         // } catch(e) {
         //     console.log(e)
         // } finally {
@@ -92,9 +92,8 @@ describe("fetch basics", async ({ test }) => {
     });
 
     test.skip('form data', async () => {
-        const formData =  new FormData();
+        const formData = new FormData();
         formData.append('text', 'value');
         formData.append('file', new Blob([new Uint8Array([1, 2, 3])], { type: 'text/plain' }));
     });
-
-})
+});

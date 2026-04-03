@@ -11,7 +11,10 @@ try {
     const text = await blob.text();
     console.log('Text length:', text.length);
     console.log('Text:', JSON.stringify(text));
-    console.log('Text bytes:', [...text].map(c => c.charCodeAt(0)));
+    console.log(
+        'Text bytes:',
+        [...text].map(c => c.charCodeAt(0))
+    );
 
     const buffer = await blob.arrayBuffer();
     console.log('Buffer length:', buffer.byteLength);
@@ -21,4 +24,3 @@ try {
     console.error('Error:', e.message);
     console.error(e.stack);
 }
-

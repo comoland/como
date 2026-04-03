@@ -37,8 +37,10 @@ describe('memory profiling - basics', async ({ test }) => {
 
         // Go heapUsed does not include QuickJS malloc; ArrayBuffer shows in quickjsMallocSize
         if (diff && diff.quickjsMallocSize !== undefined) {
-            assert.ok(diff.quickjsMallocSize > 500 * 1024,
-                `Should show malloc growth for ArrayBuffer, got ${profiler.formatBytes(diff.quickjsMallocSize)}`);
+            assert.ok(
+                diff.quickjsMallocSize > 500 * 1024,
+                `Should show malloc growth for ArrayBuffer, got ${profiler.formatBytes(diff.quickjsMallocSize)}`
+            );
         }
 
         // Prevent optimization
@@ -73,19 +75,20 @@ describe('memory profiling - ArrayBuffer stress', async ({ test }) => {
                 warmupRounds: 5,
                 gcBetweenRuns: true,
                 leakThresholdPercent: 20,
-                label: 'ArrayBuffer allocation',
+                label: 'ArrayBuffer allocation'
             }
         );
 
         // Log results
         console.log(`\nArrayBuffer allocation test:`);
-        console.log(`  Growth: ${(result.growthBytes / 1024 / 1024).toFixed(2)} MB (${result.growthPercent.toFixed(2)}%)`);
+        console.log(
+            `  Growth: ${(result.growthBytes / 1024 / 1024).toFixed(2)} MB (${result.growthPercent.toFixed(2)}%)`
+        );
         console.log(`  Leak detected: ${result.hasLeak}`);
 
         // Note: This may show growth due to ArrayBuffer caching, which is not a real leak
         // The important thing is it shouldn't grow unboundedly
-        assert.ok(result.growthPercent < 50,
-            `Memory growth should be <50%, got ${result.growthPercent.toFixed(2)}%`);
+        assert.ok(result.growthPercent < 50, `Memory growth should be <50%, got ${result.growthPercent.toFixed(2)}%`);
     });
 
     test('Multiple ArrayBuffer views should not cause issues', async () => {
@@ -109,8 +112,7 @@ describe('memory profiling - ArrayBuffer stress', async ({ test }) => {
 
         // Total should be around 10MB (100 * 100KB)
         if (diff && diff.quickjsMallocSize !== undefined) {
-            assert.ok(diff.quickjsMallocSize > 5 * 1024 * 1024,
-                'Should allocate at least 5MB for 100 buffers');
+            assert.ok(diff.quickjsMallocSize > 5 * 1024 * 1024, 'Should allocate at least 5MB for 100 buffers');
         }
 
         // Prevent optimization
@@ -133,7 +135,7 @@ describe('memory profiling - String operations', async ({ test }) => {
                 warmupRounds: 5,
                 gcBetweenRuns: true,
                 leakThresholdPercent: 15,
-                label: 'String concatenation',
+                label: 'String concatenation'
             }
         );
 
@@ -142,8 +144,10 @@ describe('memory profiling - String operations', async ({ test }) => {
         console.log(`  Leak detected: ${result.hasLeak}`);
 
         // String operations may show some growth but shouldn't leak
-        assert.ok(result.growthPercent < 30,
-            `String operations should not grow >30%, got ${result.growthPercent.toFixed(2)}%`);
+        assert.ok(
+            result.growthPercent < 30,
+            `String operations should not grow >30%, got ${result.growthPercent.toFixed(2)}%`
+        );
     });
 
     test('Large string creation should be handled', async () => {
@@ -158,14 +162,16 @@ describe('memory profiling - String operations', async ({ test }) => {
 
         console.log(`\nLarge string test:`);
         if (diff) {
-            console.log(`  strSize Δ: ${profiler.formatBytes(diff.quickjsStrSize ?? 0)}, malloc Δ: ${profiler.formatBytes(diff.quickjsMallocSize ?? 0)}, memUsed Δ: ${profiler.formatBytes(diff.quickjsMemoryUsed ?? 0)}`);
+            console.log(
+                `  strSize Δ: ${profiler.formatBytes(diff.quickjsStrSize ?? 0)}, malloc Δ: ${profiler.formatBytes(
+                    diff.quickjsMallocSize ?? 0
+                )}, memUsed Δ: ${profiler.formatBytes(diff.quickjsMemoryUsed ?? 0)}`
+            );
         }
 
         assert.equal(largeStr.length, 10 * 1024 * 1024, 'string length should match allocation intent');
         const totalJsGrowth =
-            (diff?.quickjsStrSize ?? 0) +
-            (diff?.quickjsMallocSize ?? 0) +
-            (diff?.quickjsMemoryUsed ?? 0);
+            (diff?.quickjsStrSize ?? 0) + (diff?.quickjsMallocSize ?? 0) + (diff?.quickjsMemoryUsed ?? 0);
 
         assert.ok(
             totalJsGrowth > 1024 * 1024,
@@ -185,7 +191,7 @@ describe('memory profiling - Object creation', async ({ test }) => {
                     objects.push({
                         id: i,
                         name: `object_${i}`,
-                        data: { nested: { value: Math.random() } },
+                        data: { nested: { value: Math.random() } }
                     });
                 }
                 (globalThis as any)._temp = objects;
@@ -195,7 +201,7 @@ describe('memory profiling - Object creation', async ({ test }) => {
                 warmupRounds: 5,
                 gcBetweenRuns: true,
                 leakThresholdPercent: 15,
-                label: 'Object creation',
+                label: 'Object creation'
             }
         );
 
@@ -203,8 +209,10 @@ describe('memory profiling - Object creation', async ({ test }) => {
         console.log(`  Growth: ${(result.growthBytes / 1024).toFixed(2)} KB (${result.growthPercent.toFixed(2)}%)`);
         console.log(`  Leak detected: ${result.hasLeak}`);
 
-        assert.ok(result.growthPercent < 30,
-            `Object creation should not grow >30%, got ${result.growthPercent.toFixed(2)}%`);
+        assert.ok(
+            result.growthPercent < 30,
+            `Object creation should not grow >30%, got ${result.growthPercent.toFixed(2)}%`
+        );
     });
 
     test('Object with circular references should be collectible', async () => {
@@ -256,7 +264,7 @@ describe('memory profiling - Promise/Async operations', async ({ test }) => {
                 warmupRounds: 5,
                 gcBetweenRuns: true,
                 leakThresholdPercent: 15,
-                label: 'Promise chains',
+                label: 'Promise chains'
             }
         );
 
@@ -264,8 +272,10 @@ describe('memory profiling - Promise/Async operations', async ({ test }) => {
         console.log(`  Growth: ${(result.growthBytes / 1024).toFixed(2)} KB (${result.growthPercent.toFixed(2)}%)`);
         console.log(`  Leak detected: ${result.hasLeak}`);
 
-        assert.ok(result.growthPercent < 25,
-            `Promise chains should not grow >25%, got ${result.growthPercent.toFixed(2)}%`);
+        assert.ok(
+            result.growthPercent < 25,
+            `Promise chains should not grow >25%, got ${result.growthPercent.toFixed(2)}%`
+        );
     });
 
     test('Async/await should not leak', async () => {
@@ -304,7 +314,10 @@ describe('memory profiling - Como-specific operations', async ({ test }) => {
         const result = await detectMemoryLeak(
             () => {
                 // Eval some code
-                const code = `(${Array(100).fill(0).map((_, i) => i).join('+')})`;
+                const code = `(${Array(100)
+                    .fill(0)
+                    .map((_, i) => i)
+                    .join('+')})`;
                 try {
                     eval(code);
                 } catch (e) {
@@ -316,7 +329,7 @@ describe('memory profiling - Como-specific operations', async ({ test }) => {
                 warmupRounds: 5,
                 gcBetweenRuns: false, // GC may not be available
                 leakThresholdPercent: 20,
-                label: 'Eval operations',
+                label: 'Eval operations'
             }
         );
 
@@ -325,8 +338,7 @@ describe('memory profiling - Como-specific operations', async ({ test }) => {
         console.log(`  Leak detected: ${result.hasLeak}`);
 
         // Eval may show some growth due to code caching, but shouldn't be excessive
-        assert.ok(result.growthPercent < 40,
-            `Eval should not grow >40%, got ${result.growthPercent.toFixed(2)}%`);
+        assert.ok(result.growthPercent < 40, `Eval should not grow >40%, got ${result.growthPercent.toFixed(2)}%`);
     });
 
     test('Function creation should not leak', async () => {
@@ -349,8 +361,7 @@ describe('memory profiling - Como-specific operations', async ({ test }) => {
 
         // Create 1000 functions should not be excessive
         if (diff && diff.quickjsMemoryUsed !== undefined) {
-            assert.ok(diff.quickjsMemoryUsed < 50 * 1024 * 1024,
-                'Function creation should not exceed 50MB');
+            assert.ok(diff.quickjsMemoryUsed < 50 * 1024 * 1024, 'Function creation should not exceed 50MB');
         }
 
         (globalThis as any)._functions = functions;
@@ -381,8 +392,10 @@ describe('memory profiling - stress tests', async ({ test }) => {
 
         // Memory should be mostly reclaimed
         if (diff && diff.quickjsMemoryUsed !== undefined) {
-            assert.ok(diff.quickjsMemoryUsed < 10 * 1024 * 1024,
-                'Memory should be mostly reclaimed, got ' + profiler.formatBytes(diff.quickjsMemoryUsed));
+            assert.ok(
+                diff.quickjsMemoryUsed < 10 * 1024 * 1024,
+                'Memory should be mostly reclaimed, got ' + profiler.formatBytes(diff.quickjsMemoryUsed)
+            );
         }
     });
 
@@ -452,18 +465,19 @@ describe('memory profiling - leak detection utility', async ({ test }) => {
                 warmupRounds: 5,
                 gcBetweenRuns: true,
                 leakThresholdPercent: 10,
-                label: 'Intentional leak',
+                label: 'Intentional leak'
             }
         );
 
         console.log(`\nIntentional leak test:`);
-        console.log(`  Growth: ${(result.growthBytes / 1024 / 1024).toFixed(2)} MB (${result.growthPercent.toFixed(2)}%)`);
+        console.log(
+            `  Growth: ${(result.growthBytes / 1024 / 1024).toFixed(2)} MB (${result.growthPercent.toFixed(2)}%)`
+        );
         console.log(`  Leak detected: ${result.hasLeak}`);
 
         // This SHOULD detect a leak
         assert.ok(result.hasLeak, 'Should detect intentional leak');
-        assert.ok(result.growthBytes > 1024 * 1024,
-            'Intentional leak should grow >1MB');
+        assert.ok(result.growthBytes > 1024 * 1024, 'Intentional leak should grow >1MB');
 
         // Clean up
         leakedObjects.length = 0;
@@ -482,7 +496,7 @@ describe('memory profiling - leak detection utility', async ({ test }) => {
                 warmupRounds: 5,
                 gcBetweenRuns: true,
                 leakThresholdPercent: 10,
-                label: 'Clean code',
+                label: 'Clean code'
             }
         );
 
@@ -491,7 +505,6 @@ describe('memory profiling - leak detection utility', async ({ test }) => {
         console.log(`  Leak detected: ${result.hasLeak}`);
 
         // This should NOT detect a leak
-        assert.ok(!result.hasLeak || result.growthPercent < 20,
-            'Clean code should not show significant growth');
+        assert.ok(!result.hasLeak || result.growthPercent < 20, 'Clean code should not show significant growth');
     });
 });

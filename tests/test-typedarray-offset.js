@@ -40,4 +40,3 @@ if (match && data.length === 10) {
     console.log('  Expected:', expected);
     console.log('  Got:     ', Array.from(data));
 }
-

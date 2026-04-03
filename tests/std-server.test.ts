@@ -2,7 +2,7 @@ import { describe, expect } from './runner';
 // @ts-ignore Como runtime module
 import { createServer, ServerRequest, ServerResponse } from 'std:server';
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 describe('std:server', async ({ test }) => {
     test('handles basic request/response lifecycle', async () => {
@@ -21,7 +21,7 @@ describe('std:server', async ({ test }) => {
         const url = `http://${server.address}/hello`;
         const response = await fetch(url, {
             method: 'POST',
-            body: 'como',
+            body: 'como'
         });
 
         expect(response.status).toBe(201);

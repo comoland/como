@@ -12,7 +12,7 @@ describe('Readable Stream', async ({ test }) => {
         const stream = new Readable();
         let chunks: any[] = [];
 
-        stream.on('data', (chunk) => {
+        stream.on('data', chunk => {
             chunks.push(chunk);
         });
 
@@ -32,7 +32,7 @@ describe('Readable Stream', async ({ test }) => {
         const stream = new Readable({ encoding: 'utf8' });
         let data = '';
 
-        stream.on('data', (chunk) => {
+        stream.on('data', chunk => {
             data += chunk;
         });
 
@@ -49,7 +49,7 @@ describe('Readable Stream', async ({ test }) => {
         const stream = new Readable();
         const error = new Error('test error');
 
-        stream.on('error', (err) => {
+        stream.on('error', err => {
             assert.equal(err.message, 'test error', 'Should emit error with correct message');
             done();
         });
@@ -58,11 +58,11 @@ describe('Readable Stream', async ({ test }) => {
     });
 
     test('should handle pause and resume', () => {
-        return new Promise((resolve) => {
+        return new Promise(resolve => {
             const stream = new Readable({ read() {} });
             const chunks: any[] = [];
 
-            stream.on('data', (chunk) => {
+            stream.on('data', chunk => {
                 chunks.push(chunk);
             });
 
@@ -80,14 +80,14 @@ describe('Readable Stream', async ({ test }) => {
                 stream.resume();
                 stream.push(null);
             }, 10);
-        })
+        });
     });
 
     test('should support objectMode', ({ done }) => {
         const stream = new Readable({ objectMode: true });
         const objects: any[] = [];
 
-        stream.on('data', (obj) => {
+        stream.on('data', obj => {
             objects.push(obj);
         });
 
@@ -185,7 +185,7 @@ describe('Writable Stream', async ({ test }) => {
             }
         });
 
-        stream.write('test', (err) => {
+        stream.write('test', err => {
             assert.ok(!err, 'Should not have error');
             stream.end(done);
         });
@@ -198,7 +198,7 @@ describe('Writable Stream', async ({ test }) => {
             }
         });
 
-        stream.on('error', (err) => {
+        stream.on('error', err => {
             assert.equal(err.message, 'write error', 'Should emit error');
             done();
         });
@@ -337,7 +337,7 @@ describe('Duplex Stream', async ({ test }) => {
             }
         });
 
-        stream.on('data', (chunk) => {
+        stream.on('data', chunk => {
             output.push(chunk);
         });
 
@@ -371,7 +371,7 @@ describe('Duplex Stream', async ({ test }) => {
         });
 
         let data = '';
-        stream.on('data', (chunk) => {
+        stream.on('data', chunk => {
             data += chunk.toString();
         });
 
@@ -430,7 +430,7 @@ describe('Transform Stream', async ({ test }) => {
             }
         });
 
-        stream.on('data', (chunk) => {
+        stream.on('data', chunk => {
             output.push(chunk.toString());
         });
 
@@ -456,7 +456,7 @@ describe('Transform Stream', async ({ test }) => {
             }
         });
 
-        stream.on('data', (chunk) => {
+        stream.on('data', chunk => {
             output.push(chunk.toString());
         });
 
@@ -483,7 +483,7 @@ describe('Transform Stream', async ({ test }) => {
         });
 
         const output: any[] = [];
-        stream.on('data', (chunk) => {
+        stream.on('data', chunk => {
             output.push(chunk.toString());
         });
 
@@ -503,7 +503,7 @@ describe('Transform Stream', async ({ test }) => {
             }
         });
 
-        stream.on('error', (err) => {
+        stream.on('error', err => {
             assert.equal(err.message, 'transform error', 'Should emit error');
             done();
         });
@@ -515,7 +515,7 @@ describe('Transform Stream', async ({ test }) => {
         const stream = new PassThrough();
         const output: any[] = [];
 
-        stream.on('data', (chunk) => {
+        stream.on('data', chunk => {
             output.push(chunk.toString());
         });
 
@@ -657,7 +657,7 @@ describe('Stream Piping', async ({ test }) => {
             }
         });
 
-        readable.on('pipe', (src) => {
+        readable.on('pipe', src => {
             assert.ok(true, 'Should emit pipe event');
             done();
         });
@@ -679,7 +679,7 @@ describe('Stream Piping', async ({ test }) => {
             }
         });
 
-        readable.on('unpipe', (src) => {
+        readable.on('unpipe', src => {
             assert.ok(true, 'Should emit unpipe event');
             done();
         });
@@ -693,7 +693,7 @@ describe('Stream Errors', async ({ test }) => {
     test('should handle readable error', ({ done }) => {
         const stream = new Readable();
 
-        stream.on('error', (err) => {
+        stream.on('error', err => {
             assert.equal(err.message, 'readable error', 'Should emit error');
             done();
         });
@@ -708,7 +708,7 @@ describe('Stream Errors', async ({ test }) => {
             }
         });
 
-        stream.on('error', (err) => {
+        stream.on('error', err => {
             assert.equal(err.message, 'write error', 'Should emit error');
             done();
         });
@@ -723,7 +723,7 @@ describe('Stream Errors', async ({ test }) => {
             }
         });
 
-        stream.on('error', (err) => {
+        stream.on('error', err => {
             assert.equal(err.message, 'transform error', 'Should emit error');
             done();
         });
@@ -744,7 +744,7 @@ describe('Stream Errors', async ({ test }) => {
             }
         });
 
-        readable.on('error', (err) => {
+        readable.on('error', err => {
             assert.equal(err.message, 'source error', 'Should propagate error');
             done();
         });
@@ -755,7 +755,7 @@ describe('Stream Errors', async ({ test }) => {
 
 describe('Stream Events', async ({ test }) => {
     test('should emit readable event', ({ done }) => {
-        const stream = new Readable({ read() {  } });
+        const stream = new Readable({ read() {} });
 
         stream.on('readable', () => {
             const chunk = stream.read();
@@ -834,7 +834,7 @@ describe('Stream Utils', async ({ test }) => {
             }
         });
 
-        stream.finished(stream, (err) => {
+        stream.finished(stream, err => {
             assert.ok(true, 'Should call finished callback');
             done();
         });
@@ -843,26 +843,29 @@ describe('Stream Utils', async ({ test }) => {
     });
 
     test('should handle pipeline', ({ done }) => {
-        const createReadable = () => new Readable({
-            read() {
-                this.push('data');
-                this.push(null);
-            }
-        });
+        const createReadable = () =>
+            new Readable({
+                read() {
+                    this.push('data');
+                    this.push(null);
+                }
+            });
 
-        const createTransform = () => new Transform({
-            transform(chunk, encoding, callback) {
-                this.push(chunk.toString().toUpperCase());
-                callback();
-            }
-        });
+        const createTransform = () =>
+            new Transform({
+                transform(chunk, encoding, callback) {
+                    this.push(chunk.toString().toUpperCase());
+                    callback();
+                }
+            });
 
-        const createWritable = () => new Writable({
-            write(chunk, encoding, callback) {
-                assert.equal(chunk.toString(), 'DATA', 'Should receive transformed data');
-                callback();
-            }
-        });
+        const createWritable = () =>
+            new Writable({
+                write(chunk, encoding, callback) {
+                    assert.equal(chunk.toString(), 'DATA', 'Should receive transformed data');
+                    callback();
+                }
+            });
 
         const stream = createReadable().pipe(createTransform()).pipe(createWritable());
 
@@ -984,7 +987,7 @@ describe('Stream Edge Cases', async ({ test }) => {
             }
         });
 
-        stream.on('data', (obj) => {
+        stream.on('data', obj => {
             assert.equal(obj.type, 'data', 'Should receive object');
             assert.equal(obj.value, 123, 'Should preserve object properties');
         });

@@ -1,4 +1,3 @@
-
 /**
  * HTTP server module types
  *
@@ -15,13 +14,13 @@ declare module 'std:server2' {
      */
     export interface FileData {
         /** File size in bytes */
-        size: number
+        size: number;
         /** MIME type of the file */
-        mime: string
+        mime: string;
         /** Original filename */
-        name: string
+        name: string;
         /** File contents as Uint8Array */
-        data: Uint8Array
+        data: Uint8Array;
     }
 
     /**
@@ -29,19 +28,19 @@ declare module 'std:server2' {
      */
     export interface CookieOptions {
         /** Cookie path (default: "/") */
-        path?: string
+        path?: string;
         /** Cookie domain */
-        domain?: string
+        domain?: string;
         /** Cookie expiration time */
-        expires?: Date
+        expires?: Date;
         /** Max age in seconds */
-        maxAge?: number
+        maxAge?: number;
         /** Whether cookie is secure (HTTPS only) */
-        secure?: boolean
+        secure?: boolean;
         /** Whether cookie is HTTP-only */
-        httpOnly?: boolean
+        httpOnly?: boolean;
         /** SameSite policy: "Lax" | "Strict" | "None" | "Default" (case-insensitive) */
-        sameSite?: 'strict' | 'lax' | 'none' | 'default'
+        sameSite?: 'strict' | 'lax' | 'none' | 'default';
     }
 
     /**
@@ -52,21 +51,21 @@ declare module 'std:server2' {
          * Get headers (currently a no-op)
          * @returns null
          */
-        headers(): null
+        headers(): null;
 
         /**
          * Get a file from the form by field name
          * @param file - Form field name containing the file
          * @returns Promise resolving to file data
          */
-        fromFile(file: string): Promise<FileData>
+        fromFile(file: string): Promise<FileData>;
 
         /**
          * Get a form value by field name
          * @param name - Form field name
          * @returns Promise resolving to form value as Uint8Array
          */
-        fromValue(name: string): Promise<Uint8Array>
+        fromValue(name: string): Promise<Uint8Array>;
     }
 
     /**
@@ -75,96 +74,96 @@ declare module 'std:server2' {
      */
     export interface Request {
         /** Client IP address */
-        ip: string
+        ip: string;
         /** HTTP method (GET, POST, etc.) */
-        method: string
+        method: string;
         /** Full request URI */
-        uri: string
+        uri: string;
         /** Request path */
-        path: string
+        path: string;
         /** Request host */
-        host: string
+        host: string;
 
         /**
          * Get query parameter(s)
          * @param key - Optional query parameter key
          * @returns If key provided: string | string[] | null. If no key: object with all query params
          */
-        query<T extends string>(key: T): string | null
-        query(): Record<string, string>
+        query<T extends string>(key: T): string | null;
+        query(): Record<string, string>;
         /**
          * Get a single header value
          * @param key - Header name
          * @returns Header value or empty string
          */
-        header(key: string): string
+        header(key: string): string;
 
         /**
          * Get all headers as an object
          * @returns Object with header names as keys and values as strings
          */
-        headers(): Record<string, string>
+        headers(): Record<string, string>;
 
         /**
          * Get a cookie value by name
          * @param key - Cookie name
          * @returns Cookie value or null if not found
          */
-        cookie(key: string): string | null
+        cookie(key: string): string | null;
 
         /**
          * Get all cookies
          * @returns Array of cookie objects
          */
         cookies(): Array<{
-            Name: string
-            Value: string
-            Path?: string
-            Domain?: string
-            Expires?: Date
-            RawExpires?: string
-            MaxAge?: number
-            Secure?: boolean
-            HttpOnly?: boolean
-            SameSite?: number
-            Raw?: string
-            Unparsed?: string[]
-        }>
+            Name: string;
+            Value: string;
+            Path?: string;
+            Domain?: string;
+            Expires?: Date;
+            RawExpires?: string;
+            MaxAge?: number;
+            Secure?: boolean;
+            HttpOnly?: boolean;
+            SameSite?: number;
+            Raw?: string;
+            Unparsed?: string[];
+        }>;
 
         /**
          * Read request body as string
          * @returns Request body as string
          * @throws Error if body already consumed
          */
-        body(): string
+        body(): string;
 
         /**
          * Read request body as buffer
          * @returns Request body as Uint8Array
          * @throws Error if body already consumed
          */
-        buffer(): Uint8Array
+        buffer(): Uint8Array;
 
         /**
          * Parse multipart form data
          * @param maxMemory - Maximum memory in bytes for form parsing (default: 10MB)
          * @returns Promise resolving to FormData object
          */
-        form(maxMemory?: number): Promise<FormData>
+        form(maxMemory?: number): Promise<FormData>;
 
         /**
          * Get a file from multipart form
          * @param file - Form field name containing the file
          * @returns Promise resolving to file data
          */
-        file(file: string): Promise<FileData>
+        file(file: string): Promise<FileData>;
 
         /**
          * Listen for request events
          * @param event - Event name ("data" or "disconnect")
          * @returns Promise that resolves when event occurs
          */
-        on(event: 'data' | 'disconnect'): Promise<boolean>
+        on(event: 'data' | 'disconnect'): Promise<boolean>;
     }
 
     /**
@@ -177,20 +176,20 @@ declare module 'std:server2' {
          * @param url - URL to redirect to
          * @param code - HTTP status code (default: 303)
          */
-        redirect(url: string, code?: number): void
+        redirect(url: string, code?: number): void;
 
         /**
          * Set HTTP status code
          * @param code - HTTP status code
          */
-        status(code: number): void
+        status(code: number): void;
 
         /**
          * Set a response header
          * @param key - Header name
          * @param value - Header value
          */
-        header(key: string, value: string): void
+        header(key: string, value: string): void;
 
         /**
          * Set a cookie
@@ -198,57 +197,54 @@ declare module 'std:server2' {
          * @param value - Cookie value
          * @param options - Optional cookie configuration
          */
-        cookie(key: string, value: string, options?: CookieOptions): void
+        cookie(key: string, value: string, options?: CookieOptions): void;
 
         /**
          * Clear a cookie
          * @param key - Cookie name
          */
-        clearCookie(key: string): void
+        clearCookie(key: string): void;
 
         /**
          * Clear all cookies
          */
-        clearCookies(): void
+        clearCookies(): void;
 
         /**
          * Flush response buffer
          */
-        flush(): void
+        flush(): void;
 
         /**
          * Write data to response (streaming)
          * @param data - Data to write (string or Uint8Array)
          */
-        write(data: string | Uint8Array | ArrayBuffer): void
+        write(data: string | Uint8Array | ArrayBuffer): void;
 
         /**
          * Set response body (ends response)
          * @param data - Response body (string or Uint8Array)
          */
-        body(data: string | Uint8Array | ArrayBuffer): void
+        body(data: string | Uint8Array | ArrayBuffer): void;
 
         /**
          * Set response body asynchronously
          * @param data - Response body (string or Uint8Array)
          * @returns Promise that resolves when body is written
          */
-        body2(data: string | Uint8Array | ArrayBuffer): Promise<void>
+        body2(data: string | Uint8Array | ArrayBuffer): Promise<void>;
 
         /**
          * End the response
          */
-        end(): void
+        end(): void;
     }
 
     /**
      * Request handler callback function
      * Receives request and response objects
      */
-    export type RequestHandler = (context: {
-        req: Request
-        res: Response
-    }) => void
+    export type RequestHandler = (context: { req: Request; res: Response }) => void;
 
     /**
      * HTTP server instance
@@ -258,7 +254,7 @@ declare module 'std:server2' {
         /**
          * Close the server
          */
-        close(): void
+        close(): void;
     }
 
     /**
@@ -281,7 +277,7 @@ declare module 'std:server2' {
          * })
          * ```
          */
-        http(port: string, handler: RequestHandler): Server
+        http(port: string, handler: RequestHandler): Server;
     }
 
     /**
@@ -295,7 +291,6 @@ declare module 'std:server2' {
      * })
      * ```
      */
-    const server2: Server2Module
-    export default server2
+    const server2: Server2Module;
+    export default server2;
 }
-
