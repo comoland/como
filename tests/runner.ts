@@ -1,6 +1,6 @@
-import { colors, expect, assert, sleep, timeThis, promiso } from '../test/mod';
+import { colors, expect, assert, sleep, timeThis, promiso, awaitFor } from '../test/mod';
 
-export { sleep, assert, expect, timeThis, promiso };
+export { sleep, assert, expect, timeThis, promiso, awaitFor };
 /* eslint-disable no-console */
 
 type TestFunction = (ctx: { expect: typeof expect; assert: typeof assert; done: () => void }) => Promise<any> | any;

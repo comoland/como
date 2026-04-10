@@ -151,11 +151,9 @@ func registerSystem(ctx *js.Context) {
 	})
 
 	// pprof namespace
-	pp := ctx.Object()
-	mod.Export("pprof", pp)
-
+	pp := map[string]any{}
 	// pprof.start(portString) -> Promise
-	pp.Set("start", func(args js.Arguments) interface{} {
+	pp["start"] = func(args js.Arguments) any {
 		port, ok := args.Get(0).(string)
 		if !ok || port == "" {
 			return ctx.Throw("pprof.start: first arg must be port string (e.g. '6060')")
@@ -169,10 +167,10 @@ func registerSystem(ctx *js.Context) {
 			p.Resolve(nil)
 
 		})
-	})
+	}
 
 	// pprof.stop() -> Promise
-	pp.Set("stop", func(_ js.Arguments) interface{} {
+	pp["stop"] = func(_ js.Arguments) any {
 		return ctx.Async(func(p js.Promise) {
 			if err := stopPprofServer(); err != nil {
 				p.Reject(fmt.Sprintf("%v", err))
@@ -180,10 +178,10 @@ func registerSystem(ctx *js.Context) {
 			}
 			p.Resolve(nil)
 		})
-	})
+	}
 
 	// pprof.heapSnapshot(): Promise that resolves to base64-encoded heap profile
-	pp.Set("heapSnapshot", func(_ js.Arguments) interface{} {
+	pp["heapSnapshot"] = func(_ js.Arguments) any {
 		return ctx.Async(func(p js.Promise) {
 			var buf bytes.Buffer
 			if err := rpprof.WriteHeapProfile(&buf); err != nil {
@@ -193,10 +191,10 @@ func registerSystem(ctx *js.Context) {
 			p.Resolve(base64.StdEncoding.EncodeToString(buf.Bytes()))
 
 		})
-	})
+	}
 
 	// pprof.cpuProfile(durationMs): Promise that captures CPU profile for duration (ms), resolves to base64 string
-	pp.Set("cpuProfile", func(args js.Arguments) interface{} {
+	pp["cpuProfile"] = func(args js.Arguments) any {
 		var durMs int
 		if v, ok := args.Get(0).(int); ok {
 			durMs = v
@@ -216,5 +214,7 @@ func registerSystem(ctx *js.Context) {
 			rpprof.StopCPUProfile()
 			p.Resolve(base64.StdEncoding.EncodeToString(buf.Bytes()))
 		})
-	})
+	}
+
+	mod.Export("pprof", pp)
 }

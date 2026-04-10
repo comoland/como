@@ -32,8 +32,8 @@ import (
 )
 
 var (
-	functionMutex     sync.Mutex
-	function_class_id C.JSClassID
+	functionMutex sync.Mutex
+	objectMutex   sync.Mutex
 )
 
 type callBackFn func(args Arguments) interface{}
@@ -66,6 +66,9 @@ func (ctx *Context) JsFunction(val C.JSValue) Function {
 func _go_js_object_finalizer(rt *C.JSRuntime, val C.JSValue) {
 	runtime := GetRuntimeOpaque(rt)
 	op := C.JS_GetOpaque(val, C.uint(runtime.classObjectId))
+	if op == nil {
+		return
+	}
 	ref, isFn := pointer.Restore(op).(*Function)
 
 	if !isFn {
@@ -77,24 +80,28 @@ func _go_js_object_finalizer(rt *C.JSRuntime, val C.JSValue) {
 		fin()
 	}
 
-	ref.Free()
+	// Do not free `val` here: QuickJS is already finalizing this object.
+	// Calling ref.Free() can trigger a second JS_FreeValue on the same value.
 	pointer.Unref(op)
 }
 
 func (ctx *Context) ClassObject(finalizer func()) *Function {
 	// initialize the class object only once
 	runtime := ctx.runtime
+	objectMutex.Lock()
 	if runtime.classObjectId == 0 {
 		s := &C.JS_Object_Struct
 		s.finalizer = (*C.JSClassFinalizer)(C._go_js_object_finalizer)
 		id := C.JS_NewClassID((*C.uint)(&runtime.classObjectId))
 		i := C.JS_NewClass(C.JS_GetRuntime(ctx.c), id, s)
 		if i != 0 {
+			objectMutex.Unlock()
 			panic("error creating class object")
 		}
 
 		ctx.OnExit(func() {
 			ctx.finalizers.list.Range(func(key any, value any) bool {
+				ctx.finalizers.list.Delete(key)
 				fn, ok := value.(func())
 				if !ok {
 					panic("not a function")
@@ -105,6 +112,7 @@ func (ctx *Context) ClassObject(finalizer func()) *Function {
 			})
 		})
 	}
+	objectMutex.Unlock()
 
 	id := ctx.finalizers.counter.Add(1)
 	ctx.finalizers.list.Store(id, finalizer)
@@ -133,20 +141,24 @@ func (ctx *Context) ClassObject(finalizer func()) *Function {
 func _js_proxy_call(ctx *C.JSContext, fn C.JSValue, thisValue C.JSValueConst, argc int, argvP *C.JSValueConst, flags int) C.JSValue {
 	rt := C.JS_GetRuntime(ctx)
 	runtime := GetRuntimeOpaque(rt)
+	jsCtx := GetContextOpaque(ctx)
 
 	op := C.JS_GetOpaque(fn, C.uint(runtime.classFunctionId))
-	ref := pointer.Restore(op).(*Function)
+	if op == nil {
+		return jsCtx.Throw("Not a function").c
+	}
+	ref, isFn := pointer.Restore(op).(*Function)
 	argv := (*[1 << 30]C.JSValueConst)(unsafe.Pointer(argvP))[:argc:argc]
 
 	var jsVal Value
-	if ref != nil {
+	if isFn && ref != nil {
 		ref.Dup()
 		args := Arguments{Ctx: ref.ctx, This: ref.ctx.Value(thisValue), argc: argc, argv: argv}
 		value := ref.goFunc(args)
 		jsVal = ref.ctx.GoToJSValue(value)
 		defer ref.Free()
 	} else {
-		jsVal = ref.ctx.Throw("Not a function")
+		jsVal = jsCtx.Throw("Not a function")
 	}
 
 	return jsVal.c
@@ -156,6 +168,9 @@ func _js_proxy_call(ctx *C.JSContext, fn C.JSValue, thisValue C.JSValueConst, ar
 func _go_js_function_finalizer(rt *C.JSRuntime, val C.JSValue) {
 	runtime := GetRuntimeOpaque(rt)
 	op := C.JS_GetOpaque(val, C.uint(runtime.classFunctionId))
+	if op == nil {
+		return
+	}
 	ref, isFn := pointer.Restore(op).(*Function)
 
 	if !isFn {

@@ -1,4 +1,4 @@
-import { test, sleep, describe, assert, timeThis, promiso } from './runner';
+import { test, sleep, describe, assert, timeThis, promiso, awaitFor } from './runner';
 
 describe('timers', async ({ test }) => {
     test('setTimeout should execute callback after delay', async () => {
@@ -35,7 +35,7 @@ describe('timers', async ({ test }) => {
             count++;
         }, 10);
 
-        await sleep(35);
+        await awaitFor(() => count >= 3);
         clearInterval(intervalId);
         assert.ok(count >= 3, 'setInterval should execute multiple times');
     });
@@ -151,7 +151,7 @@ describe('timers', async ({ test }) => {
             );
         }, 10);
 
-        await sleep(150);
+        await awaitFor(() => results.length === expected.length);
         assert.equal(results, expected);
     });
 
@@ -171,7 +171,7 @@ describe('timers', async ({ test }) => {
             }, 100);
         }, 100);
 
-        await sleep(750);
+        await awaitFor(() => t.get() > 600);
         assert.ok(t.get() > 600);
         assert.ok(t.get() < 650, 'time should be between 600 and 650');
     });

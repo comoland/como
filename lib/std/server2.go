@@ -32,7 +32,7 @@ func initHTTP(ctx *js.Context) {
 	p.Export("http", func(args js.Arguments) any {
 		ctx.Ref()
 		port := args.Get(0).(string)
-		fn := args.GetValue(1).Dup().AutoFree()
+		fn := args.GetValue(1).Dup()
 
 		mux := http.NewServeMux()
 		var mx sync.Mutex
@@ -488,10 +488,10 @@ func initHTTP(ctx *js.Context) {
 		server := &http.Server{Addr: port, Handler: mux}
 		go func() {
 			err := server.ListenAndServe()
-			if err != nil {
-				server.Close()
-				ctx.Channel <- func() {
-					ctx.UnRef()
+			ctx.Channel <- func() {
+				fn.Free()
+				ctx.UnRef()
+				if err != nil && err != http.ErrServerClosed {
 					ctx.Throw2(err.Error())
 				}
 			}
@@ -502,7 +502,6 @@ func initHTTP(ctx *js.Context) {
 
 		return map[string]interface{}{
 			"close": func(args js.Arguments) interface{} {
-				ctx.UnRef()
 				server.Close()
 				return nil
 			},

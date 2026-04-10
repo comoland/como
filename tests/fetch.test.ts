@@ -1,82 +1,126 @@
-import { test, describe, assert } from './runner';
-
-// import { createServer } from 'http';
+import { describe, assert } from './runner';
+import server2 from 'std:server2';
 
 describe('fetch basics', async ({ test }) => {
-    test.skip('fetch requests', async () => {
+    test('fetch requests', async () => {
+        const enc = new TextEncoder();
+        const m = enc.encode('abcd'.repeat(10000));
+        const view = m.subarray(1, 5);
         // Create a test server
-        const server = createServer((req, res) => {
-            switch (req.url) {
+        const server = server2.http(':8080', ({ req, res }) => {
+            switch (req.path) {
+                case '/buffer':
+                    res.body(view);
+                    break;
+                case '/buffer2':
+                    res.body(Buffer.from('abcd'.repeat(10000)).subarray(1, 5));
+                    break;
+                case '/post-json':
+                    const body = JSON.parse(req.body());
+                    const contentType = req.header('Content-Type');
+                    const headers = req.headers();
+                    res.header('Content-Type', 'application/json');
+                    res.body(
+                        JSON.stringify({
+                            message: 'test post response',
+                            contentType: contentType,
+                            body: body,
+                            headers: headers
+                        })
+                    );
+                    break;
                 case '/test':
-                    // res.setHeader('Content-Type', 'application/json');
-                    res.end(JSON.stringify({ message: 'test response' }));
+                    res.header('Content-Type', 'application/json');
+                    res.body(JSON.stringify({ message: 'test response' }));
                     break;
                 case '/redirect':
-                    res.writeHead(302, { Location: '/test' });
+                    res.redirect('/test', 302);
                     res.end();
                     break;
                 case '/error':
-                    res.writeHead(500);
-                    res.end('error response');
+                    res.status(500);
+                    res.body('error response');
                     break;
                 case '/timeout':
                     setTimeout(() => {
-                        res.end('timeout response');
-                    }, 2000);
+                        res.body('timeout response');
+                    }, 1000);
                     break;
                 default:
-                    res.writeHead(404);
+                    res.status(404);
                     res.end();
             }
-        });
-
-        await new Promise<void>(resolve => {
-            server.listen(8080, () => {
-                resolve();
-            });
         });
 
         const port = 8080;
         const baseUrl = `http://localhost:${port}`;
 
-        // try {
-        // Test GET request
-        const getResponse = await fetch(`${baseUrl}/test`, { method: 'GET' });
-        const getData = await getResponse.json();
-        assert.equal(getData, { message: 'test response' });
+        try {
+            // Test GET request
+            const getResponse = await fetch(`${baseUrl}/test`, { method: 'GET' });
+            const getData = await getResponse.json();
+            assert.equal(getData, { message: 'test response' });
 
-        // Test POST request
-        const postResponse = await fetch(`${baseUrl}/test`, {
-            method: 'POST',
-            body: 'test body'
-        });
-        const postData = await postResponse.json();
-        assert.equal(postData, { message: 'test response' });
+            // Test POST request
+            const postResponse = await fetch(`${baseUrl}/test`, {
+                method: 'POST',
+                body: 'test body'
+            });
+            const postData = await postResponse.json();
+            assert.equal(postData, { message: 'test response' });
 
-        // Test redirect
-        const redirectResponse = await fetch(`${baseUrl}/redirect`, {
-            redirect: 'follow'
-        });
-        const redirectData = await redirectResponse.json();
-        assert.equal(redirectData, { message: 'test response' });
+            // Test redirect
+            const redirectResponse = await fetch(`${baseUrl}/redirect`, {
+                redirect: 'follow'
+            });
+            const redirectData = await redirectResponse.json();
+            assert.equal(redirectData, { message: 'test response' });
+            assert.equal(redirectResponse.status, 200);
 
-        // Test error response
-        const errorResponse = await fetch(`${baseUrl}/error`, { method: 'GET' });
-        const errorText = await errorResponse.text();
-        assert.equal(errorText, 'error response');
+            // Test error response
+            const errorResponse = await fetch(`${baseUrl}/error`, { method: 'GET' });
+            const errorText = await errorResponse.text();
+            assert.equal(errorText, 'error response');
+            assert.equal(errorResponse.status, 500);
 
-        // Test timeout
-        const timeoutResponse = await fetch(`${baseUrl}/timeout`, { method: 'GET' });
-        const timeoutText = await timeoutResponse.text();
-        assert.equal(timeoutText, 'timeout response');
-        // } catch(e) {
-        //     console.log(e)
-        // } finally {
-        //     server.close();
-        // }
+            // Test timeout
+            const timeoutResponse = await fetch(`${baseUrl}/timeout`, { method: 'GET' });
+            const timeoutText = await timeoutResponse.text();
+            assert.equal(timeoutText, 'timeout response');
+
+            // Test json body post
+            const jsonResponse = await fetch(`${baseUrl}/post-json`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ message: 'test post' })
+            });
+
+            const jsonData = await jsonResponse.json();
+            assert.equal(jsonResponse.status, 200);
+            assert.equal(jsonData.contentType, 'application/json');
+            assert.equal(jsonData.headers['Content-Type'], 'application/json');
+
+            // Test buffer response
+            const bufferResponse = await fetch(`${baseUrl}/buffer`, { method: 'GET' });
+            const bufferData = await bufferResponse.arrayBuffer();
+            assert.equal(new Uint8Array(bufferData).length, 4);
+            assert.equal(new TextDecoder().decode(new Uint8Array(bufferData)), 'bcda');
+
+            // Test buffer2 response
+            const buffer2Response = await fetch(`${baseUrl}/buffer2`, { method: 'GET' });
+            const buffer2Data = await buffer2Response.arrayBuffer();
+            assert.equal(Buffer.from(buffer2Data).length, 4);
+            assert.equal(Buffer.from(buffer2Data).toString(), 'bcda');
+        } catch (e) {
+            throw e;
+        } finally {
+            server.close();
+        }
     });
 
-    test.skip('headers', async () => {
+    test('headers', async () => {
         const headers = new Headers({
             'Content-Type': 'application/json',
             'X-Custom': 'value'

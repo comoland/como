@@ -49,3 +49,14 @@ export const promiso = () => {
         reject
     };
 };
+
+export const awaitFor = async (condition: () => boolean) => {
+    return new Promise((resolve, reject) => {
+        const interval = setInterval(() => {
+            if (condition()) {
+                clearInterval(interval);
+                resolve(void 0);
+            }
+        }, 10);
+    });
+};
