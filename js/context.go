@@ -5,7 +5,6 @@ package js
 import "C"
 
 import (
-	"embed"
 	"errors"
 	"fmt"
 	"io"
@@ -66,10 +65,8 @@ type Context struct {
 	FSEmbedder *Embedder
 
 	NodeModulesLib fs.FS
-	CoreModules    map[string]struct {
-		Path string
-		FS   *embed.FS
-	}
+	CoreModules    map[string]CoreModule
+	ModuleLoader   *ModuleLoader
 
 	// InitWorkerContext called when a new worker created
 	// this will enable you initiate go modules on workers separately

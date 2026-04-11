@@ -12,14 +12,13 @@ import "C"
 
 import (
 	"embed"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
-	s "strings"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -27,10 +26,124 @@ import (
 	"github.com/go-sourcemap/sourcemap"
 )
 
-var lock sync.Mutex
+var (
+	aliasPrefixRegex = regexp.MustCompile(`^(node:|@)`)
+	dirSep           = string(filepath.Separator)
+)
 
-var internalModules = map[string]string{}
-var sourceMaps = map[string][]byte{}
+type CoreModule struct {
+	Path string
+	FS   *embed.FS
+}
+
+type ModuleLoader struct {
+	ctx *Context
+
+	aliases map[string]string
+	cache   map[string]string
+
+	sourceMaps    map[string][]byte
+	sourceMapOnce sync.Map
+
+	mu sync.RWMutex
+}
+
+func newModuleLoader(ctx *Context) *ModuleLoader {
+	return &ModuleLoader{
+		ctx:        ctx,
+		aliases:    make(map[string]string),
+		cache:      make(map[string]string),
+		sourceMaps: make(map[string][]byte),
+	}
+}
+
+func (ml *ModuleLoader) registerAlias(name, alias string) {
+	ml.mu.Lock()
+	defer ml.mu.Unlock()
+	ml.aliases[name] = alias
+}
+
+func (ml *ModuleLoader) resolveAlias(moduleName string) (string, bool) {
+	ml.mu.RLock()
+	defer ml.mu.RUnlock()
+
+	for key, element := range ml.aliases {
+		if moduleName == key || strings.HasPrefix(moduleName, key+"/") {
+			replacement := strings.Replace(moduleName, key, element, 1)
+			return replacement, true
+		}
+	}
+
+	return "", false
+}
+
+func (ml *ModuleLoader) cacheResolved(basename, original, resolved string) {
+	ml.mu.Lock()
+	defer ml.mu.Unlock()
+	ml.cache[basename+original] = resolved
+}
+
+func (ml *ModuleLoader) getCached(basename, original string) (string, bool) {
+	ml.mu.RLock()
+	defer ml.mu.RUnlock()
+	val, ok := ml.cache[basename+original]
+	return val, ok
+}
+
+func (ml *ModuleLoader) addSourceMap(filename string, data []byte) {
+	ml.mu.Lock()
+	defer ml.mu.Unlock()
+	ml.sourceMaps[filename] = data
+}
+
+func (ml *ModuleLoader) getSourceMap(filename string) ([]byte, bool) {
+	ml.mu.RLock()
+	defer ml.mu.RUnlock()
+	val, ok := ml.sourceMaps[filename]
+	return val, ok
+}
+
+func (ml *ModuleLoader) setStackFormatter() {
+	ml.ctx.StackFormatter = func(stack string) string {
+		lines := strings.Split(stack, "\n")
+		result := make([]string, 0, len(lines))
+
+		for _, line := range lines {
+			result = append(result, ml.translateStackLine(line))
+		}
+
+		return strings.Join(result, "\n")
+	}
+}
+
+func (ml *ModuleLoader) translateStackLine(line string) string {
+	regex := regexp.MustCompile(`(.*?)\((.*):(\d+):(\d+)\)`)
+	matches := regex.FindStringSubmatch(line)
+	if len(matches) != 5 {
+		return line
+	}
+
+	_, filename := matches[1], matches[2]
+	lineNo, _ := strconv.Atoi(matches[3])
+	colNum, _ := strconv.Atoi(matches[4])
+
+	sourcemapData, ok := ml.getSourceMap(filename)
+	if !ok {
+		return line
+	}
+
+	smap, err := sourcemap.Parse(filename, sourcemapData)
+	if err != nil {
+		return line
+	}
+
+	mappedFile, _, mappedLine, col, ok := smap.Source(lineNo, colNum)
+	if !ok {
+		return line
+	}
+
+	return fmt.Sprintf("%s(%s:%d:%d)", matches[1], mappedFile, mappedLine, col+1)
+}
 
 //export moduleLoader
 func moduleLoader(c *C.JSContext, module_name *C.char, opque unsafe.Pointer) *C.JSModuleDef {
@@ -45,7 +158,7 @@ func moduleLoader(c *C.JSContext, module_name *C.char, opque unsafe.Pointer) *C.
 }
 
 func fileExists(ctx *Context, filename string) (string, bool) {
-	if ctx.FSEmbedder.HasEmbeddings() {
+	if ctx.FSEmbedder != nil && ctx.FSEmbedder.HasEmbeddings() {
 		newFile, err := ctx.FSEmbedder.IsEmbedded(filename)
 		if err == nil {
 			return newFile, true
@@ -64,109 +177,83 @@ func fileExists(ctx *Context, filename string) (string, bool) {
 	return filename, !info.IsDir()
 }
 
-var savedFile = map[string]string{}
-
 func (ctx *Context) ResolveFileName(basename string, filename string) string {
-	lock.Lock()
-	defer lock.Unlock()
+	ml := ctx.ModuleLoader
 
-	pre, ok := savedFile[basename+filename]
-	if ok {
-		return pre
+	if resolved, ok := ml.getCached(basename, filename); ok {
+		return resolved
 	}
 
 	dirname := filepath.Dir(basename)
 	resolvedFile := filename
 
-	_, ok = ctx.CoreModules[filename]
-	if ok {
-		goto ret
+	if val, ok := ml.resolveAlias(filename); ok {
+		resolvedFile = ctx.resolveAliasTarget(val, filename)
+	} else if strings.HasPrefix(filename, ".") || strings.HasPrefix(filename, "/") {
+		resolvedFile = ctx.resolveRelativePath(dirname, filename)
 	}
 
-	// start by resolving internal registered module aliases
-	// Como has a process.registerAlias method
-	// this can register namespaces ex:
-	// process.registerAlias('@como', './src')
-	// this will replace all occurances with @como/.. to ./src/..
-	for key, element := range internalModules {
-		m1 := regexp.MustCompile("^" + key)
-		if s.HasPrefix(element, ".") || s.HasPrefix(element, "/") {
-			newResolvedName := m1.ReplaceAllString(resolvedFile, element)
+	ml.cacheResolved(basename, filename, resolvedFile)
+	return resolvedFile
+}
 
-			if resolvedFile != newResolvedName {
-				filename, _ = filepath.Abs(newResolvedName)
-				resolvedFile = filename
-			}
-		} else {
-			resolvedFile = element
-		}
-	}
+func (ctx *Context) resolveAliasTarget(alias string, originalFilename string) string {
+	resolvedFile := alias
 
-	// file system resolver
-	if s.HasPrefix(filename, ".") || s.HasPrefix(filename, "/") {
-		if !filepath.IsAbs(filename) {
-			resolvedFile = filepath.Join(dirname, filename)
+	if strings.HasPrefix(alias, ".") {
+		cwd, _ := os.Getwd()
+		resolvedFile = filepath.Join(cwd, alias)
+		resolvedFile, _ = filepath.Abs(resolvedFile)
+	} else if strings.HasPrefix(alias, "/") {
+		if !filepath.IsAbs(alias) {
+			dirname := filepath.Dir(originalFilename)
+			resolvedFile = filepath.Join(dirname, alias)
 		}
 
-		tryPaths := []string{
-			"/",
-			"/index",
-		}
-
-		tryExts := []string{
-			"ts",
-			"tsx",
-			"js",
-			"mjs",
-			"jsx",
-		}
-
-		// if the file doesn't end with an extension
-		// we trys a set of options just like node.js
-		// until we find first match
 		if filepath.Ext(resolvedFile) == "" {
-		out:
-			for _, path := range tryPaths {
-				tryPath := filepath.Join(resolvedFile, path)
-				for _, ext := range tryExts {
-					fileWithExt := s.Join([]string{tryPath, ext}, ".")
-					fname, ok := fileExists(ctx, fileWithExt)
-					if ok {
-						resolvedFile = fname
-						break out
-					}
-				}
-			}
+			resolvedFile = ctx.tryExtensions(resolvedFile)
 		}
 
-	} else {
-		if val, ok := internalModules[filename]; ok {
-			resolvedFile = val
-		}
-	}
-
-	// fileExtension := filepath.Ext(resolvedFile)
-	if s.HasPrefix(filename, ".") || s.HasPrefix(filename, "/") {
 		resolvedFile, _ = filepath.Abs(resolvedFile)
 	} else {
-		// cwd, _ := os.Getwd()
-		// resolver := NewResolver(cwd)
-		// fmt.Println("basename ==> ", dirname)
-		// fmt.Println("filename ==> ", filename)
-
-		// pp, err := resolver.Resolve(filename, basename)
-		// if err != nil {
-		// 	// fmt.Println("Errrorroror ===> ", err.Error())
-		// } else {
-		// 	resolvedFile = pp.Path
-		// 	PrintResolveResult(pp)
-		// }
-
-		// PrintResolveResult(pp)
+		resolvedFile = alias
 	}
-ret:
-	savedFile[basename+filename] = resolvedFile
+
 	return resolvedFile
+}
+
+func (ctx *Context) resolveRelativePath(dirname, filename string) string {
+	resolvedFile := filename
+
+	if !filepath.IsAbs(filename) {
+		resolvedFile = filepath.Join(dirname, filename)
+	}
+
+	if filepath.Ext(resolvedFile) == "" {
+		resolvedFile = ctx.tryExtensions(resolvedFile)
+	}
+
+	if strings.HasPrefix(filename, ".") || strings.HasPrefix(filename, "/") {
+		resolvedFile, _ = filepath.Abs(resolvedFile)
+	}
+
+	return resolvedFile
+}
+
+func (ctx *Context) tryExtensions(basePath string) string {
+	dirs := []string{"", "/index"}
+	exts := []string{"ts", "tsx", "js", "mjs", "jsx"}
+
+	for _, dir := range dirs {
+		for _, ext := range exts {
+			candidate := fmt.Sprintf("%s%s.%s", basePath, dir, ext)
+			if name, ok := fileExists(ctx, candidate); ok {
+				return name
+			}
+		}
+	}
+
+	return basePath
 }
 
 //export moduleNormalizeName
@@ -175,37 +262,25 @@ func moduleNormalizeName(c *C.JSContext, base_name *C.char, name *C.char, opque 
 	basename := C.GoString(base_name)
 	filename := C.GoString(name)
 	resolvedFile := ctx.ResolveFileName(basename, filename)
-	cstr := C.CString(resolvedFile)
-	return cstr
+	return C.CString(resolvedFile)
 }
 
 func (ctx *Context) RegisterModuleAlias(name string, alias string) {
-	lock.Lock()
-	defer lock.Unlock()
-	internalModules[name] = alias
+	ctx.ModuleLoader.registerAlias(name, alias)
 }
 
-func transformPath(p string) (string, string) {
-	// 1. Remove the file extension
+func transformPath(p string) string {
 	ext := filepath.Ext(p)
-	pathWithoutExt := s.TrimSuffix(p, ext)
+	pathWithoutExt := strings.TrimSuffix(p, ext)
 
-	// 2. Remove the "js/" part from the path
-	// Use filepath.Separator for cross-platform compatibility
-	dirToRemove := "js" + string(filepath.Separator)
-	finalPath := s.Replace(pathWithoutExt, dirToRemove, "", 1)
-	finalPath = filepath.Clean(finalPath)
+	dirToRemove := "js" + dirSep
+	pathWithoutJS := strings.Replace(pathWithoutExt, dirToRemove, "", 1)
+	pathWithoutJS = filepath.Clean(pathWithoutJS)
 
-	finalPath = s.Replace(finalPath, "/", ":", 1)
-
-	// Clean the path to handle potential double separators or other anomalies
-	return finalPath, ext
+	return strings.Replace(pathWithoutJS, "/", ":", 1)
 }
 
 func (ctx *Context) RegisterCoreModules(embededFs embed.FS, files map[string]string) {
-	lock.Lock()
-	defer lock.Unlock()
-
 	fs.WalkDir(embededFs, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -215,325 +290,326 @@ func (ctx *Context) RegisterCoreModules(embededFs embed.FS, files map[string]str
 			return nil
 		}
 
-		name, _ := transformPath(path)
-		_, ok := ctx.CoreModules[name]
-		if ok {
+		name := transformPath(path)
+		if _, ok := ctx.CoreModules[name]; ok {
 			panic(fmt.Sprintf("core module %s already registered at %s", name, path))
 		}
 
-		// also register bare node module name
-		if s.HasPrefix(name, "node:") {
-			nodeName := s.Replace(name, "node:", "", 1)
+		if strings.HasPrefix(name, "node:") {
+			nodeName := strings.Replace(name, "node:", "", 1)
 			ctx.externals = append(ctx.externals, nodeName)
-			ctx.CoreModules[nodeName] = struct {
-				Path string
-				FS   *embed.FS
-			}{
+			ctx.CoreModules[nodeName] = CoreModule{
 				Path: path,
 				FS:   &embededFs,
 			}
 		}
 
-		// append core module to externals
 		ctx.externals = append(ctx.externals, name)
-		ctx.CoreModules[name] = struct {
-			Path string
-			FS   *embed.FS
-		}{
+		ctx.CoreModules[name] = CoreModule{
 			Path: path,
 			FS:   &embededFs,
 		}
 
 		return nil
 	})
+}
 
-	// coreModules := ctx.CoreModules
-
-	// for name, path := range files {
-	// 	_, ok := coreModules[name]
-	// 	if ok {
-	// 		panic(fmt.Sprintf("core module %s already registered at %s", name, path))
-	// 	}
-
-	// 	ctx.externals = append(ctx.externals, name)
-	// 	sub, err := fs.Sub(embededFs, "js")
-	// 	if err != nil {
-	// 		panic(err.Error())
-	// 	}
-
-	// 	ctx.CoreModules[name] = sub
-	// }
+type moduleLoadResult struct {
+	code    string
+	isEmbed bool
 }
 
 func (ctx *Context) LoadModule(filename string, isMain int) (*C.JSModuleDef, error) {
-	ext := filepath.Ext(filename)
-
-	if ext == ".go" {
-		ctx.externals = append(ctx.externals, filename)
+	result, err := ctx.resolveModule(filename)
+	if err != nil {
+		return nil, err
 	}
 
-	codeStr := ""
-
-	var err error
-	var code []byte
-
-	resolvedFromEmded := false
-
-	coreFs, ok := ctx.CoreModules[filename]
-	if ok && isMain == 0 {
-		code, err = fs.ReadFile(coreFs.FS, coreFs.Path)
-		if err != nil {
-			panic(err.Error())
-		}
-
-		resolvedFromEmded = true
-		ext = filepath.Ext(coreFs.Path)
-
-		codeStr = string(code)
-		if s.Contains(codeStr, "globalThis.NamedExports") {
-			v, err := ctx.EvalModule(filename, codeStr)
-			defer v.Free()
-			if err != nil {
-				panic(err.Error())
-			}
-
-			global := ctx.GlobalObject()
-			defer global.Free()
-			exp := global.Get("NamedExports").(map[string]interface{})
-
-			nStr := "\n"
-			for name := range exp {
-				nStr = nStr + "export var " + name + " = _exports['" + name + "'] \n"
-			}
-
-			codeStr = codeStr + nStr
-			code = []byte(codeStr)
-			global.Set("NamedExports", nil)
-		}
-	} else {
-		// if embedder enabled try to read files from embedded files system
-		code, err = ctx.FSEmbedder.ReadJsFile(filename)
-		if err == nil {
-			resolvedFromEmded = true
-		}
-
-		if err != nil {
-			code, err = os.ReadFile(filename)
-		}
-	}
-
-	if s.Contains(filename, "mod.ts") && !resolvedFromEmded {
-		result := api.Build(api.BuildOptions{
-			EntryPoints: []string{filename},
-			External:    ctx.externals,
-			Platform:    api.PlatformBrowser,
-			Define:      map[string]string{"process.env.NODE_ENV": "'production'"},
-			Bundle:      true,
-			Target:      api.ESNext,
-			Format:      api.FormatESModule,
-		})
-
-		if len(result.Errors) > 0 {
-			ctx.Throw2(map[string]interface{}{
-				"message": result.Errors[0].Text,
-			})
-
-			os.Exit(6)
-		}
-
-		content := result.OutputFiles[0].Contents
-		ctx.FSEmbedder.tryToWriteBundleToModulesLib(filename, content)
-		codeStr = string(content)
-	} else {
-		// error reading file normally, it's most likely a node_module
-		// Como doesn't has a module loader so we will let esbuild load that
-		if err != nil {
-			result := api.Build(api.BuildOptions{
-				EntryPoints:      []string{filename},
-				MinifyWhitespace: true,
-				MinifySyntax:     true,
-				External:         ctx.externals,
-				Platform:         api.PlatformNode,
-				Define:           map[string]string{"process.env.NODE_ENV": "'development'"},
-				Bundle:           true,
-				Target:           api.ESNext,
-				Format:           api.FormatESModule,
-				Outdir:           "./",
-				Write:            false,
-				Sourcemap:        api.SourceMapExternal,
-			})
-
-			if len(result.Errors) > 0 {
-				return nil, errors.New(result.Errors[0].Text)
-			} else {
-				codeStr = string(result.OutputFiles[1].Contents)
-			}
-
-			if s.Contains(codeStr, "export default ") {
-				codeStr = s.Replace(codeStr, "export default ", "var _COMO_EXPORT = ", 1)
-				contents := fmt.Sprintf(`
-					%s
-
-					globalThis["modules_exports"] = globalThis["modules_exports"] ?? {};
-					globalThis["modules_exports"]['%s'] = _COMO_EXPORT;
-					// globalThis.require = function(f) {
-					// 	return globalThis["modules_exports"][f]
-					// };
-			`, codeStr, filename)
-
-				trans := api.Transform(contents, api.TransformOptions{
-					Loader:           api.LoaderTSX,
-					Sourcemap:        api.SourceMapExternal,
-					Target:           api.ESNext,
-					Format:           api.FormatCommonJS,
-					Sourcefile:       filename,
-					JSX:              api.JSXAutomatic,
-					MinifyWhitespace: true,
-					MinifySyntax:     true,
-				})
-
-				if len(trans.Errors) > 0 {
-					return nil, errors.New(trans.Errors[0].Text)
-				} else {
-					codeStr = string(trans.Code)
-				}
-
-				fn := ctx.EvalFunction(filename, fmt.Sprintf(`() => {
-				%s
-
-				return Object.keys(_COMO_EXPORT)
-			};
-			`, codeStr))
-
-				defer fn.Free()
-				ret := fn.Call().([]interface{})
-
-				nStr := "export default _COMO_EXPORT;"
-				for _, plugin := range ret {
-					name := plugin.(string)
-					if name == "default" {
-						nStr = nStr + "export " + name + " _COMO_EXPORT['default']" + `;
-							`
-					} else {
-						nStr = nStr + "export var " + name + " = _COMO_EXPORT['" + name + "']" + `;
-							`
-					}
-				}
-
-				ctx.externals = append(ctx.externals, filename)
-				codeStr = codeStr + nStr
-			}
-
-			ctx.FSEmbedder.tryToWriteBundleToModulesLib(filename, []byte(codeStr))
-		} else if ext == ".json" {
-			codeStr = string(code)
-			result := api.Transform(codeStr, api.TransformOptions{
-				Loader:     api.LoaderJSON,
-				Sourcemap:  api.SourceMapNone,
-				Target:     api.ESNext,
-				Format:     api.FormatESModule,
-				Sourcefile: filename,
-			})
-
-			codeStr = string(result.Code)
-		} else if ext == ".txt" {
-			codeStr = string(code)
-			result := api.Transform(codeStr, api.TransformOptions{
-				Loader:     api.LoaderText,
-				Sourcemap:  api.SourceMapNone,
-				Target:     api.ESNext,
-				Format:     api.FormatESModule,
-				Sourcefile: filename,
-			})
-
-			codeStr = string(result.Code)
-		} else if ext == ".svg" {
-			codeStr = string(code)
-			result := api.Transform(codeStr, api.TransformOptions{
-				Loader:     api.LoaderText,
-				Sourcemap:  api.SourceMapNone,
-				Target:     api.ESNext,
-				Format:     api.FormatESModule,
-				Sourcefile: filename,
-			})
-
-			codeStr = string(result.Code)
-		} else if ext == ".css" {
-			codeStr = string(code)
-			api.Transform(codeStr, api.TransformOptions{
-				Loader:     api.LoaderCSS,
-				Sourcemap:  api.SourceMapNone,
-				Target:     api.ESNext,
-				Format:     api.FormatIIFE,
-				Sourcefile: filename,
-			})
-
-			codeStr = `export default {}`
-		} else if ext == ".ts" || ext == ".tsx" || ext == ".jsx" {
-			codeStr = string(code)
-			result := api.Transform(codeStr, api.TransformOptions{
-				Loader:     api.LoaderTSX,
-				Sourcemap:  api.SourceMapExternal,
-				Target:     api.ESNext,
-				Format:     api.FormatDefault,
-				Sourcefile: filename,
-				JSX:        api.JSXAutomatic,
-			})
-
-			codeStr = string(result.Code)
-			_, ok := ctx.CoreModules[filename]
-			if !ok {
-				codeStr = `const { createModule } = await import("module");const module = createModule(import.meta.filename, globalThis.module); globalThis.module = module; const exports = module.exports; const require = module.require;` + codeStr
-			}
-
-			lock.Lock()
-			sourceMaps[filename] = result.Map
-			lock.Unlock()
-		} else {
-			codeStr = string(code)
-			_, ok := ctx.CoreModules[filename]
-			if !ok {
-				codeStr = `const { createModule } = await import("module");const module = createModule(import.meta.filename, globalThis.module); globalThis.module = module; const exports = module.exports;const require = module.require;` + codeStr
-			}
-		}
-	}
-
-	ctx.StackFormatter = func(stack string) string {
-		lines := s.Split(stack, "\n")
-
-		lock.Lock()
-		defer lock.Unlock()
-		for idx, line := range lines {
-			regex := regexp.MustCompile(`(.*?)\((.*):(\d+):(\d+)\)`)
-			matches := regex.FindStringSubmatch(line)
-			if len(matches) == 5 {
-				if sourceMapStr, ok := sourceMaps[matches[2]]; ok {
-					smap, err := sourcemap.Parse(matches[2], sourceMapStr)
-					if err != nil {
-						debug("error parsing source-map")
-						os.Exit(1)
-					}
-
-					lineNo, err := strconv.Atoi(matches[3])
-					colNum, err2 := strconv.Atoi(matches[4])
-					if err2 == nil {
-						colNum = 0
-					}
-
-					if err == nil {
-						file, _, line, col, ok := smap.Source(lineNo, colNum)
-						if ok {
-							lines[idx] = matches[1] + "(" + file + ":" + strconv.Itoa(line) + ":" + strconv.Itoa(col+1) + ")"
-						}
-					}
-				}
-			}
-		}
-
-		return s.Join(lines, "\n")
+	codeStr, err := ctx.transformModule(filename, result.code, result.isEmbed)
+	if err != nil {
+		return nil, err
 	}
 
 	return ctx.LoadModuleStr(filename, codeStr, isMain), nil
+}
+
+func (ctx *Context) resolveModule(filename string) (*moduleLoadResult, error) {
+	if coreFs, ok := ctx.CoreModules[filename]; ok {
+		return ctx.loadCoreModule(filename, coreFs)
+	}
+
+	return ctx.loadExternalModule(filename)
+}
+
+func (ctx *Context) loadCoreModule(filename string, coreFs CoreModule) (*moduleLoadResult, error) {
+	code, err := fs.ReadFile(coreFs.FS, coreFs.Path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read core module %s: %w", filename, err)
+	}
+
+	codeStr := string(code)
+	if strings.Contains(codeStr, "globalThis.NamedExports") {
+		codeStr, err = ctx.processNamedExports(filename, codeStr)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return &moduleLoadResult{
+		code:    codeStr,
+		isEmbed: true,
+	}, nil
+}
+
+func (ctx *Context) loadExternalModule(filename string) (*moduleLoadResult, error) {
+	var code []byte
+	var err error
+
+	if ctx.FSEmbedder != nil {
+		code, err = ctx.FSEmbedder.ReadJsFile(filename)
+		if err == nil {
+			return &moduleLoadResult{code: string(code), isEmbed: true}, nil
+		}
+	}
+
+	code, err = os.ReadFile(filename)
+	if err != nil {
+		codeStr, bundleErr := ctx.bundleWithEsbuild(filename)
+		if bundleErr != nil {
+			return nil, fmt.Errorf("failed to read module %s: %w", filename, err)
+		}
+		return &moduleLoadResult{code: codeStr, isEmbed: false}, nil
+	}
+
+	return &moduleLoadResult{code: string(code), isEmbed: false}, nil
+}
+
+func (ctx *Context) bundleWithEsbuild(filename string) (string, error) {
+	result := api.Build(api.BuildOptions{
+		EntryPoints:      []string{filename},
+		MinifyWhitespace: true,
+		MinifySyntax:     true,
+		External:         ctx.externals,
+		Platform:         api.PlatformNode,
+		Define:           map[string]string{"process.env.NODE_ENV": "'development'"},
+		Bundle:           true,
+		Target:           api.ESNext,
+		Format:           api.FormatESModule,
+		Write:            false,
+		Sourcemap:        api.SourceMapNone,
+	})
+
+	if len(result.Errors) > 0 {
+		return "", fmt.Errorf("esbuild error: %s", result.Errors[0].Text)
+	}
+
+	codeStr := string(result.OutputFiles[0].Contents)
+
+	if strings.Contains(codeStr, "export default ") {
+		codeStr, err := ctx.convertCJStoESM(filename, codeStr)
+		if err != nil {
+			return "", err
+		}
+		if ctx.FSEmbedder != nil {
+			ctx.FSEmbedder.tryToWriteBundleToModulesLib(filename, []byte(codeStr))
+		}
+		return codeStr, nil
+	}
+
+	if ctx.FSEmbedder != nil {
+		ctx.FSEmbedder.tryToWriteBundleToModulesLib(filename, []byte(codeStr))
+	}
+
+	return codeStr, nil
+}
+
+func (ctx *Context) convertCJStoESM(filename, code string) (string, error) {
+	codeStr := strings.Replace(code, "export default ", "var _COMO_EXPORT = ", 1)
+	contents := fmt.Sprintf(`
+		%s
+
+		globalThis["modules_exports"] = globalThis["modules_exports"] ?? {};
+		globalThis["modules_exports"]['%s'] = _COMO_EXPORT;
+	`, codeStr, filename)
+
+	trans := api.Transform(contents, api.TransformOptions{
+		Loader:           api.LoaderTSX,
+		Sourcemap:        api.SourceMapNone,
+		Target:           api.ESNext,
+		Format:           api.FormatCommonJS,
+		Sourcefile:       filename,
+		JSX:              api.JSXAutomatic,
+		MinifyWhitespace: true,
+		MinifySyntax:     true,
+	})
+
+	if len(trans.Errors) > 0 {
+		return "", fmt.Errorf("transform error: %s", trans.Errors[0].Text)
+	}
+
+	codeStr = string(trans.Code)
+
+	fn := ctx.EvalFunction(filename, fmt.Sprintf(`() => {
+		%s
+
+		return Object.keys(_COMO_EXPORT)
+	};`, codeStr))
+	defer fn.Free()
+
+	ret, ok := fn.Call().([]interface{})
+	if !ok {
+		return "", fmt.Errorf("failed to get module exports")
+	}
+
+	var nStr strings.Builder
+	nStr.WriteString("export default _COMO_EXPORT;")
+	for _, plugin := range ret {
+		name := plugin.(string)
+		if name == "default" {
+			fmt.Fprintf(&nStr, "export var %s = _COMO_EXPORT['%s'];", name, name)
+		} else {
+			fmt.Fprintf(&nStr, "export var %s = _COMO_EXPORT['%s'];", name, name)
+		}
+	}
+
+	ctx.externals = append(ctx.externals, filename)
+	return codeStr + nStr.String(), nil
+}
+
+func (ctx *Context) transformModule(filename, code string, isEmbed bool) (string, error) {
+	ext := filepath.Ext(filename)
+
+	switch ext {
+	case ".mod.ts":
+		return ctx.bundleModTs(filename)
+	case ".go":
+		ctx.externals = append(ctx.externals, filename)
+		return code, nil
+	case ".json":
+		return ctx.transformJSON(code, filename)
+	case ".txt", ".svg":
+		return ctx.transformTextAsset(code, filename, ext)
+	case ".css":
+		return `export default {}`, nil
+	case ".ts", ".tsx", ".jsx":
+		return ctx.transformTypeScript(filename, code)
+	default:
+		return ctx.wrapModule(filename, code, isEmbed)
+	}
+}
+
+func (ctx *Context) bundleModTs(filename string) (string, error) {
+	result := api.Build(api.BuildOptions{
+		EntryPoints: []string{filename},
+		External:    ctx.externals,
+		Platform:    api.PlatformBrowser,
+		Define:      map[string]string{"process.env.NODE_ENV": "'production'"},
+		Bundle:      true,
+		Target:      api.ESNext,
+		Format:      api.FormatESModule,
+	})
+
+	if len(result.Errors) > 0 {
+		return "", fmt.Errorf("esbuild error: %s", result.Errors[0].Text)
+	}
+
+	content := result.OutputFiles[0].Contents
+	ctx.FSEmbedder.tryToWriteBundleToModulesLib(filename, content)
+	return string(content), nil
+}
+
+func (ctx *Context) transformJSON(code, filename string) (string, error) {
+	result := api.Transform(code, api.TransformOptions{
+		Loader:     api.LoaderJSON,
+		Sourcemap:  api.SourceMapNone,
+		Target:     api.ESNext,
+		Format:     api.FormatESModule,
+		Sourcefile: filename,
+	})
+
+	if len(result.Errors) > 0 {
+		return "", fmt.Errorf("transform error: %s", result.Errors[0].Text)
+	}
+
+	return string(result.Code), nil
+}
+
+func (ctx *Context) transformTextAsset(code, filename, ext string) (string, error) {
+	loader := api.LoaderText
+	if ext == ".svg" {
+		loader = api.LoaderText
+	}
+
+	result := api.Transform(code, api.TransformOptions{
+		Loader:     loader,
+		Sourcemap:  api.SourceMapNone,
+		Target:     api.ESNext,
+		Format:     api.FormatESModule,
+		Sourcefile: filename,
+	})
+
+	if len(result.Errors) > 0 {
+		return "", fmt.Errorf("transform error: %s", result.Errors[0].Text)
+	}
+
+	return string(result.Code), nil
+}
+
+func (ctx *Context) transformTypeScript(filename, code string) (string, error) {
+	result := api.Transform(code, api.TransformOptions{
+		Loader:     api.LoaderTSX,
+		Sourcemap:  api.SourceMapExternal,
+		Target:     api.ESNext,
+		Format:     api.FormatDefault,
+		Sourcefile: filename,
+		JSX:        api.JSXAutomatic,
+	})
+
+	if len(result.Errors) > 0 {
+		return "", fmt.Errorf("transform error: %s", result.Errors[0].Text)
+	}
+
+	ctx.ModuleLoader.addSourceMap(filename, result.Map)
+
+	if _, ok := ctx.CoreModules[filename]; !ok {
+		return `const { createModule } = await import("module");const module = createModule(import.meta.filename, globalThis.module); globalThis.module = module; const exports = module.exports; const require = module.require;` + string(result.Code), nil
+	}
+
+	return string(result.Code), nil
+}
+
+func (ctx *Context) processNamedExports(filename, code string) (string, error) {
+	v, err := ctx.EvalModule(filename, code)
+	if err != nil {
+		return "", err
+	}
+	defer v.Free()
+
+	global := ctx.GlobalObject()
+	defer global.Free()
+
+	exp, ok := global.Get("NamedExports").(map[string]interface{})
+	if !ok {
+		return code, nil
+	}
+
+	var nStr strings.Builder
+	nStr.WriteString("\n")
+	for name := range exp {
+		fmt.Fprintf(&nStr, "export var %s = _exports['%s'] \n", name, name)
+	}
+
+	global.Set("NamedExports", nil)
+	return code + nStr.String(), nil
+}
+
+func (ctx *Context) wrapModule(filename, code string, isEmbed bool) (string, error) {
+	if _, ok := ctx.CoreModules[filename]; ok {
+		return code, nil
+	}
+
+	moduleWrapper := `const { createModule } = await import("module");const module = createModule(import.meta.filename, globalThis.module); globalThis.module = module; const exports = module.exports; const require = module.require;`
+	return moduleWrapper + code, nil
 }
 
 func (ctx *Context) LoadModuleStr(filename string, codeStr string, isMain int) *C.JSModuleDef {
@@ -555,6 +631,7 @@ func (ctx *Context) LoadModuleStr(filename string, codeStr string, isMain int) *
 	meta_obj.Set("filename", filename)
 
 	if isMain == 1 {
+		ctx.ModuleLoader.setStackFormatter()
 		v := C.JS_EvalFunction(ctx.c, val)
 		defer ctx.FreeValue(v)
 		if C.JS_IsException(v) == 1 {
@@ -572,5 +649,10 @@ func (ctx *Context) LoadMainModule(filename string) (*C.JSModuleDef, error) {
 }
 
 func (ctx *Context) LoadMainModuleString(filename string, code string) *C.JSModuleDef {
-	return ctx.LoadModuleStr(filename, code, 1)
+	result, err := ctx.transformModule(filename, code, false)
+	if err != nil {
+		ctx.Throw(err.Error())
+		return nil
+	}
+	return ctx.LoadModuleStr(filename, result, 1)
 }
