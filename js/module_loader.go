@@ -42,18 +42,19 @@ type ModuleLoader struct {
 	aliases map[string]string
 	cache   map[string]string
 
-	sourceMaps    map[string][]byte
-	sourceMapOnce sync.Map
+	sourceMaps  map[string][]byte
+	bundleCache map[string]string
 
 	mu sync.RWMutex
 }
 
 func newModuleLoader(ctx *Context) *ModuleLoader {
 	return &ModuleLoader{
-		ctx:        ctx,
-		aliases:    make(map[string]string),
-		cache:      make(map[string]string),
-		sourceMaps: make(map[string][]byte),
+		ctx:         ctx,
+		aliases:     make(map[string]string),
+		cache:       make(map[string]string),
+		sourceMaps:  make(map[string][]byte),
+		bundleCache: make(map[string]string),
 	}
 }
 
@@ -101,6 +102,19 @@ func (ml *ModuleLoader) getSourceMap(filename string) ([]byte, bool) {
 	defer ml.mu.RUnlock()
 	val, ok := ml.sourceMaps[filename]
 	return val, ok
+}
+
+func (ml *ModuleLoader) getCachedBundle(filename string) (string, bool) {
+	ml.mu.RLock()
+	defer ml.mu.RUnlock()
+	val, ok := ml.bundleCache[filename]
+	return val, ok
+}
+
+func (ml *ModuleLoader) cacheBundle(filename, code string) {
+	ml.mu.Lock()
+	defer ml.mu.Unlock()
+	ml.bundleCache[filename] = code
 }
 
 func (ml *ModuleLoader) setStackFormatter() {
@@ -362,6 +376,12 @@ func (ctx *Context) loadCoreModule(filename string, coreFs CoreModule) (*moduleL
 }
 
 func (ctx *Context) loadExternalModule(filename string) (*moduleLoadResult, error) {
+	ml := ctx.ModuleLoader
+
+	if code, ok := ml.getCachedBundle(filename); ok {
+		return &moduleLoadResult{code: code, isEmbed: false}, nil
+	}
+
 	var code []byte
 	var err error
 
@@ -378,6 +398,7 @@ func (ctx *Context) loadExternalModule(filename string) (*moduleLoadResult, erro
 		if bundleErr != nil {
 			return nil, fmt.Errorf("failed to read module %s: %w", filename, err)
 		}
+		ml.cacheBundle(filename, codeStr)
 		return &moduleLoadResult{code: codeStr, isEmbed: false}, nil
 	}
 
