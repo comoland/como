@@ -249,7 +249,7 @@ func registerURL(ctx *js.Context) {
 		}
 
 		// Get the Uint32Array buffer
-		buf, err := args.GetBuffer(1)
+		buf, err := args.GetUnsafeBuffer(1)
 		if err != nil {
 			return ctx.Throw("Second argument must be Uint32Array")
 		}
@@ -304,7 +304,7 @@ func registerURL(ctx *js.Context) {
 		}
 
 		// Get the Uint32Array buffer
-		buf, err := args.GetBuffer(2)
+		buf, err := args.GetUnsafeBuffer(2)
 		if err != nil {
 			return ctx.Throw("Third argument must be Uint32Array")
 		}
@@ -364,7 +364,7 @@ func registerURL(ctx *js.Context) {
 		}
 
 		// Get the Uint32Array buffer
-		buf, err := args.GetBuffer(3)
+		buf, err := args.GetUnsafeBuffer(3)
 		if err != nil {
 			return ctx.Throw("Fourth argument must be Uint32Array")
 		}

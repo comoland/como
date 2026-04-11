@@ -67,7 +67,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 1 {
 			return false
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			// if not a buffer, try string
 			if s, ok := args.Get(0).(string); ok {
@@ -83,7 +83,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 1 {
 			return false
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			if s, ok := args.Get(0).(string); ok {
 				for i := 0; i < len(s); i++ {
@@ -103,16 +103,16 @@ func registerBuffer(ctx *js.Context) {
 		return true
 	})
 
-	// copy: (targetBuffer, sourceBuffer, targetStart?, sourceStart?, length?) -> bytesCopied
+	// copy: (tarGetUnsafeBuffer, sourceBuffer, targetStart?, sourceStart?, length?) -> bytesCopied
 	mod.Export("copy", func(args js.Arguments) interface{} {
 		if args.Len() < 2 {
 			return ctx.Throw("copy requires at least 2 arguments (target, source)")
 		}
-		target, err := args.GetBuffer(0)
+		target, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("copy: first argument must be a buffer")
 		}
-		source, err := args.GetBuffer(1)
+		source, err := args.GetUnsafeBuffer(1)
 		if err != nil {
 			return ctx.Throw("copy: second argument must be a buffer")
 		}
@@ -163,7 +163,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 2 {
 			return ctx.Throw("fill requires at least 2 arguments (buffer, value)")
 		}
-		target, err := args.GetBuffer(0)
+		target, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("fill: first argument must be a buffer")
 		}
@@ -204,7 +204,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 2 {
 			return ctx.Throw("indexOfString requires at least 2 arguments (buffer, string)")
 		}
-		buf, err := args.GetBuffer(0)
+		buf, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("indexOfString: first argument must be a buffer")
 		}
@@ -221,11 +221,11 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 2 {
 			return ctx.Throw("compare requires two buffers")
 		}
-		a, err := args.GetBuffer(0)
+		a, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("compare: first argument must be a buffer")
 		}
-		b, err := args.GetBuffer(1)
+		b, err := args.GetUnsafeBuffer(1)
 		if err != nil {
 			return ctx.Throw("compare: second argument must be a buffer")
 		}
@@ -255,7 +255,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 4 {
 			return ctx.Throw("compareOffset requires (a, aStart, b, bStart)")
 		}
-		a, err := args.GetBuffer(0)
+		a, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("compareOffset: first arg must be a buffer")
 		}
@@ -263,7 +263,7 @@ func registerBuffer(ctx *js.Context) {
 		if v, ok := args.Get(1).(int64); ok {
 			aStart = int(v)
 		}
-		b, err := args.GetBuffer(2)
+		b, err := args.GetUnsafeBuffer(2)
 		if err != nil {
 			return ctx.Throw("compareOffset: third arg must be a buffer")
 		}
@@ -304,11 +304,11 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 2 {
 			return ctx.Throw("indexOfBuffer requires (buffer, sub)")
 		}
-		buf, err := args.GetBuffer(0)
+		buf, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("indexOfBuffer: first arg must be a buffer")
 		}
-		sub, err := args.GetBuffer(1)
+		sub, err := args.GetUnsafeBuffer(1)
 		if err != nil {
 			return ctx.Throw("indexOfBuffer: second arg must be a buffer")
 		}
@@ -324,7 +324,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 2 {
 			return ctx.Throw("indexOfNumber requires (buffer, number [, from])")
 		}
-		buf, err := args.GetBuffer(0)
+		buf, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("indexOfNumber: first arg must be a buffer")
 		}
@@ -355,7 +355,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 1 {
 			return ctx.Throw("swap16 requires a buffer")
 		}
-		buf, err := args.GetBuffer(0)
+		buf, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("swap16: arg must be a buffer")
 		}
@@ -372,7 +372,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 1 {
 			return ctx.Throw("swap32 requires a buffer")
 		}
-		buf, err := args.GetBuffer(0)
+		buf, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("swap32: arg must be a buffer")
 		}
@@ -390,7 +390,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 1 {
 			return ctx.Throw("swap64 requires a buffer")
 		}
-		buf, err := args.GetBuffer(0)
+		buf, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("swap64: arg must be a buffer")
 		}
@@ -426,7 +426,7 @@ func registerBuffer(ctx *js.Context) {
 			return ctx.Throw("asciiSlice requires (buffer [, start [, end]])")
 		}
 
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("asciiSlice: first arg must be a buffer")
 		}
@@ -447,7 +447,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 1 {
 			return ctx.Throw("latin1Slice requires (buffer [, start [, end]])")
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("latin1Slice: first arg must be a buffer")
 		}
@@ -479,7 +479,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 1 {
 			return ctx.Throw("utf8Slice requires (buffer [, start [, end]])")
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("utf8Slice: first arg must be a buffer")
 		}
@@ -506,7 +506,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 1 {
 			return ctx.Throw("base64Slice requires (buffer [, start [, end]])")
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("base64Slice: first arg must be a buffer")
 		}
@@ -525,7 +525,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 1 {
 			return ctx.Throw("base64urlSlice requires (buffer [, start [, end]])")
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("base64urlSlice: first arg must be a buffer")
 		}
@@ -544,7 +544,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 1 {
 			return ctx.Throw("hexSlice requires (buffer [, start [, end]])")
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("hexSlice: first arg must be a buffer")
 		}
@@ -564,7 +564,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 1 {
 			return ctx.Throw("utf16leSlice requires (buffer [, start [, end]])")
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("utf16leSlice: first arg must be a buffer")
 		}
@@ -602,7 +602,7 @@ func registerBuffer(ctx *js.Context) {
 			return ctx.Throw("asciiWriteStatic requires (buffer, string [, offset])")
 		}
 
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("asciiWriteStatic: first arg must be a buffer")
 		}
@@ -636,7 +636,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 2 {
 			return ctx.Throw("latin1WriteStatic requires (buffer, string [, offset])")
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("latin1WriteStatic: first arg must be a buffer")
 		}
@@ -665,7 +665,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 2 {
 			return ctx.Throw("utf8WriteStatic requires (buffer, string [, offset])")
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("utf8WriteStatic: first arg must be a buffer")
 		}
@@ -692,7 +692,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 2 {
 			return ctx.Throw("hexWrite requires (buffer, string [, offset])")
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("hexWrite: first arg must be a buffer")
 		}
@@ -720,7 +720,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 2 {
 			return ctx.Throw("base64Write requires (buffer, string [, offset])")
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("base64Write: first arg must be a buffer")
 		}
@@ -747,7 +747,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 2 {
 			return ctx.Throw("base64urlWrite requires (buffer, string [, offset])")
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("base64urlWrite: first arg must be a buffer")
 		}
@@ -779,7 +779,7 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 2 {
 			return ctx.Throw("ucs2Write requires (buffer, string [, offset])")
 		}
-		b, err := args.GetBuffer(0)
+		b, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("ucs2Write: first arg must be a buffer")
 		}
@@ -819,12 +819,12 @@ func registerBuffer(ctx *js.Context) {
 		if args.Len() < 2 {
 			return ctx.Throw("copyArrayBuffer requires (target, source)")
 		}
-		target, err := args.GetBuffer(0)
+		target, err := args.GetUnsafeBuffer(0)
 		if err != nil {
 			return ctx.Throw("copyArrayBuffer: first argument must be a buffer")
 		}
-		// source might be an ArrayBuffer view, but GetBuffer handles that
-		source, err := args.GetBuffer(1)
+		// source might be an ArrayBuffer view, but GetUnsafeBuffer handles that
+		source, err := args.GetUnsafeBuffer(1)
 		if err != nil {
 			return ctx.Throw("copyArrayBuffer: second argument must be a buffer or view")
 		}

@@ -190,7 +190,7 @@ func (v Value) ToString() string {
 	return v.ctx.JsToGoValue(jsVal).(string)
 }
 
-func (val Value) GetBuffer() ([]byte, error) {
+func (val Value) GetUnsafeBuffer() ([]byte, error) {
 	if val.IsObject() {
 		buf, ok := val.Get("buffer").([]byte)
 		if !ok {
@@ -208,8 +208,8 @@ func (val Value) GetBuffer() ([]byte, error) {
 	return nil, &Error{Cause: "not a buffer"}
 }
 
-func (val Value) GetSafeBuffer() ([]byte, error) {
-	buf, err := val.GetBuffer()
+func (val Value) GetBuffer() ([]byte, error) {
+	buf, err := val.GetUnsafeBuffer()
 
 	if buf != nil {
 		s := make([]byte, len(buf))
@@ -218,6 +218,10 @@ func (val Value) GetSafeBuffer() ([]byte, error) {
 	}
 
 	return buf, err
+}
+
+func (val Value) GetSafeBuffer() ([]byte, error) {
+	return val.GetBuffer()
 }
 
 // GetTypedArray gets a TypedArray (Uint8Array, etc.) respecting its view bounds

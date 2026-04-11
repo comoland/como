@@ -110,15 +110,24 @@ func (args Arguments) GetBuffer(argIndex int) ([]byte, error) {
 	return val.GetBuffer()
 }
 
+// GetUnsafeBuffer returns a slice pointing to C memory (unsafe, zero-copy)
+// WARNING: This buffer becomes invalid if the JS object is garbage collected or modified
+func (args Arguments) GetUnsafeBuffer(argIndex int) ([]byte, error) {
+	val := args.GetValue(argIndex)
+	return val.GetUnsafeBuffer()
+}
+
+// GetSafeBuffer is an alias for GetBuffer for backward compatibility
+// @deprecated Use GetBuffer() instead
 func (args Arguments) GetSafeBuffer(argIndex int) ([]byte, error) {
 	val := args.GetValue(argIndex)
-	return val.GetSafeBuffer()
+	return val.GetBuffer()
 }
 
 // GetTypedArray gets a TypedArray (Uint8Array, etc.) respecting its view bounds
 // Unlike GetBuffer, this returns only the bytes the TypedArray view represents,
 // not the entire underlying ArrayBuffer
-func (args Arguments) GetTypedArray(argIndex int) ([]byte, error) {
+func (args Arguments) GetUnsafeTypedArray(argIndex int) ([]byte, error) {
 	val := args.GetValue(argIndex)
 	if !val.IsObject() {
 		return nil, &Error{Cause: "not a typed array"}
@@ -181,6 +190,16 @@ func (args Arguments) GetTypedArray(argIndex int) ([]byte, error) {
 	}
 
 	return nil, &Error{Cause: "typed array bounds exceed buffer"}
+}
+
+func (args Arguments) GetTypedArray(argIndex int) ([]byte, error) {
+	buf, err := args.GetUnsafeTypedArray(argIndex)
+	if err != nil {
+		return nil, err
+	}
+	s := make([]byte, len(buf))
+	copy(s, buf)
+	return s, nil
 }
 
 func (args Arguments) GetNumber(argIndex int) (float64, bool) {

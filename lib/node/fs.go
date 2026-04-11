@@ -143,7 +143,7 @@ func registerFS(ctx *js.Context) {
 		bufferValue := args.GetValue(1).Dup()
 
 		// Get buffer data
-		bufferData, err := args.GetBuffer(1)
+		bufferData, err := args.GetUnsafeBuffer(1)
 		if err != nil {
 			return ctx.Throw("TypeError: Second argument to read must be a Buffer: " + err.Error())
 		}
@@ -231,7 +231,7 @@ func registerFS(ctx *js.Context) {
 		bufferValue := args.GetValue(1).Dup()
 
 		// Get buffer data
-		bufferData, err := args.GetBuffer(1)
+		bufferData, err := args.GetUnsafeBuffer(1)
 		if err != nil {
 			return ctx.Throw("TypeError: Second argument to write must be a Buffer: " + err.Error())
 		}
@@ -797,7 +797,7 @@ func registerFS(ctx *js.Context) {
 		}
 
 		a := args.GetValue(1).Dup()
-		data, err := args.GetBuffer(1)
+		data, err := args.GetUnsafeBuffer(1)
 		if err != nil {
 			return ctx.Throw(err.Error())
 		}
