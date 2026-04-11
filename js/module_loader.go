@@ -114,7 +114,7 @@ func (ml *ModuleLoader) getCachedBundle(filename string) (string, bool) {
 func (ml *ModuleLoader) cacheBundle(filename, code string) {
 	ml.mu.Lock()
 	defer ml.mu.Unlock()
-	ml.bundleCache[filename] = code
+	// ml.bundleCache[filename] = code
 }
 
 func (ml *ModuleLoader) setStackFormatter() {
@@ -498,11 +498,15 @@ func (ctx *Context) convertCJStoESM(filename, code string) (string, error) {
 }
 
 func (ctx *Context) transformModule(filename, code string, isEmbed bool) (string, error) {
+	// filepath.Ext("app.mod.ts") is ".ts", not ".mod.ts" — match suffix like the old loader.
+	// Bundle only when not served from embed (same as old !resolvedFromEmded).
+	if (strings.HasSuffix(filename, ".mod.ts") || filepath.Base(filename) == "mod.ts") && !isEmbed {
+		return ctx.bundleModTs(filename)
+	}
+
 	ext := filepath.Ext(filename)
 
 	switch ext {
-	case ".mod.ts":
-		return ctx.bundleModTs(filename)
 	case ".go":
 		ctx.externals = append(ctx.externals, filename)
 		return code, nil
