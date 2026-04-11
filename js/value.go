@@ -224,68 +224,118 @@ func (val Value) GetSafeBuffer() ([]byte, error) {
 	return val.GetBuffer()
 }
 
-// GetTypedArray gets a TypedArray (Uint8Array, etc.) respecting its view bounds
-// Unlike GetBuffer, this returns only the bytes the TypedArray view represents,
-// not the entire underlying ArrayBuffer
-func (val Value) GetTypedArray() ([]byte, error) {
+// GetUnsafeTypedArray returns a slice over the typed array's bytes in engine memory
+// (zero-copy, unsafe: invalid if the backing ArrayBuffer is detached or collected).
+// Unlike GetUnsafeBuffer on a typed array, this respects byteOffset/byteLength for all element sizes.
+func (val Value) GetUnsafeTypedArray() ([]byte, error) {
 	if !val.IsObject() {
 		return nil, &Error{Cause: "not a typed array"}
 	}
 
-	rawBuf, ok := val.Get("buffer").([]byte)
-	if !ok {
-		// Fallback: attempt to convert the typed array itself directly into a []byte
-		fallback, isBuf := val.ToGo().([]byte)
-		if !isBuf {
-			return nil, &Error{Cause: "not a typed array"}
-		}
-		rawBuf = fallback
-	}
-
-	if len(rawBuf) == 0 {
-		return []byte{}, nil
-	}
-
-	byteOffset := int64FromValue(val.Get("byteOffset"))
-
-	if byteOffset < 0 {
-		byteOffset = 0
-	}
-	if byteOffset > int64(len(rawBuf)) {
-		byteOffset = int64(len(rawBuf))
-	}
-
-	byteLength := int64FromValue(val.Get("byteLength"))
-
-	if byteLength <= 0 {
-		lengthElems := int64FromValue(val.Get("length"))
-		if lengthElems > 0 {
-			bytesPerElem := int64FromValue(val.Get("BYTES_PER_ELEMENT"))
-			if bytesPerElem <= 0 {
-				bytesPerElem = 1
+	ctx := val.ctx
+	var byteOffset, byteLength, bytesPerElement C.size_t
+	typedArrayBuf := C.JS_GetTypedArrayBuffer(ctx.c, val.c, &byteOffset, &byteLength, &bytesPerElement)
+	if C.JS_IsException(typedArrayBuf) == 0 {
+		if C.JS_IsNull(typedArrayBuf) == 0 && C.JS_IsUndefined(typedArrayBuf) == 0 {
+			defer ctx.FreeValue(typedArrayBuf)
+			bufLen := C.size_t(0)
+			bufPtr := C.JS_GetArrayBuffer(ctx.c, &bufLen, typedArrayBuf)
+			if bufPtr != nil {
+				start := int(byteOffset)
+				end := start + int(byteLength)
+				if end > int(bufLen) {
+					end = int(bufLen)
+				}
+				if start < 0 {
+					start = 0
+				}
+				if start < end {
+					b := (*[1 << 30]byte)(unsafe.Pointer(bufPtr))[start:end:end]
+					return b, nil
+				}
+				return []byte{}, nil
 			}
-			byteLength = lengthElems * bytesPerElem
+		} else {
+			ctx.FreeValue(typedArrayBuf)
 		}
+	} else {
+		ctx.FreeValue(typedArrayBuf)
 	}
 
-	if byteLength <= 0 || byteOffset+byteLength > int64(len(rawBuf)) {
-		byteLength = int64(len(rawBuf)) - byteOffset
+	return val.unsafeTypedArrayFromProperties()
+}
+
+// unsafeTypedArrayFromProperties handles cases JS_GetTypedArrayBuffer does not cover
+// (e.g. proxies) using .buffer / byteLength / length * BYTES_PER_ELEMENT.
+func (val Value) unsafeTypedArrayFromProperties() ([]byte, error) {
+	rawBuf, ok := val.Get("buffer").([]byte)
+	if ok {
+		if len(rawBuf) == 0 {
+			return []byte{}, nil
+		}
+
+		byteOffset := int64FromValue(val.Get("byteOffset"))
+		if byteOffset < 0 {
+			byteOffset = 0
+		}
+		if byteOffset > int64(len(rawBuf)) {
+			byteOffset = int64(len(rawBuf))
+		}
+
+		byteLength := int64FromValue(val.Get("byteLength"))
+		if byteLength <= 0 {
+			lengthElems := int64FromValue(val.Get("length"))
+			if lengthElems > 0 {
+				bytesPerElem := int64FromValue(val.Get("BYTES_PER_ELEMENT"))
+				if bytesPerElem <= 0 {
+					bytesPerElem = 1
+				}
+				byteLength = lengthElems * bytesPerElem
+			}
+		}
+
+		if byteLength <= 0 || byteOffset+byteLength > int64(len(rawBuf)) {
+			byteLength = int64(len(rawBuf)) - byteOffset
+		}
+
+		if byteLength <= 0 {
+			return []byte{}, nil
+		}
+
+		start := int(byteOffset)
+		end := start + int(byteLength)
+		if end > len(rawBuf) {
+			end = len(rawBuf)
+		}
+
+		return rawBuf[start:end], nil
 	}
 
-	if byteLength <= 0 {
+	// JsToGoValue already applies typed-array view bounds when exporting as []byte.
+	fallback, isBuf := val.ToGo().([]byte)
+	if !isBuf {
+		return nil, &Error{Cause: "not a typed array"}
+	}
+	if len(fallback) == 0 {
 		return []byte{}, nil
 	}
+	return fallback, nil
+}
 
-	start := int(byteOffset)
-	end := start + int(byteLength)
-	if end > len(rawBuf) {
-		end = len(rawBuf)
+// GetTypedArray gets a TypedArray (Uint8Array, etc.) respecting its view bounds
+// Unlike GetBuffer, this returns only the bytes the TypedArray view represents,
+// not the entire underlying ArrayBuffer. Returns a copy; use GetUnsafeTypedArray for zero-copy.
+func (val Value) GetTypedArray() ([]byte, error) {
+	buf, err := val.GetUnsafeTypedArray()
+	if err != nil {
+		return nil, err
 	}
-
-	view := rawBuf[start:end]
-	result := make([]byte, len(view))
-	copy(result, view)
-	return result, nil
+	if len(buf) == 0 {
+		return []byte{}, nil
+	}
+	out := make([]byte, len(buf))
+	copy(out, buf)
+	return out, nil
 }
 
 func (v Value) GetValue(name string) Value {

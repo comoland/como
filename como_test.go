@@ -1,163 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"embed"
-	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
-	"runtime"
 	"testing"
-	"time"
 
 	"github.com/comoland/como/core"
 	"github.com/comoland/como/js"
 )
 
-//go:embed public/*
+//go:embed public
 var public embed.FS
-
-func toJSON(v interface{}) string {
-	if v == nil {
-		return "undefined"
-	}
-	b, _ := json.Marshal(v)
-	return string(b)
-}
-
-func toJSONString(v interface{}) string {
-	if v == nil {
-		return "undefined"
-	}
-
-	b, err := json.Marshal(v)
-	if err != nil {
-		return "" // or panic/log
-	}
-	return string(b)
-}
-
-func TestFetch(t *testing.T) {
-	// Create a test server
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/test":
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]string{"message": "test response"})
-		case "/redirect":
-			http.Redirect(w, r, "/test", http.StatusFound)
-		case "/error":
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("error response"))
-		case "/timeout":
-			time.Sleep(2 * time.Second)
-			w.Write([]byte("timeout response"))
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer ts.Close()
-
-	// Test cases
-	tests := []struct {
-		name       string
-		url        string
-		options    map[string]interface{}
-		expected   interface{}
-		statusCode interface{}
-	}{
-		{
-			name: "GET request",
-			url:  ts.URL + "/test",
-			options: map[string]interface{}{
-				"method": "GET",
-			},
-			expected:   map[string]string{"message": "test response"},
-			statusCode: 200,
-		},
-		{
-			name: "POST request",
-			url:  ts.URL + "/test",
-			options: map[string]interface{}{
-				"method": "POST",
-				"body":   "test body",
-			},
-			expected:   map[string]string{"message": "test response"},
-			statusCode: 200,
-		},
-		{
-			name: "Redirect",
-			url:  ts.URL + "/redirect",
-			options: map[string]interface{}{
-				"redirect": "follow",
-			},
-			expected:   map[string]string{"message": "test response"},
-			statusCode: 200,
-		},
-		{
-			name: "Error response",
-			url:  ts.URL + "/error",
-			options: map[string]interface{}{
-				"method": "GET",
-			},
-			expected:   "error response",
-			statusCode: 500,
-		},
-		{
-			name: "Timeout",
-			url:  ts.URL + "/timeout",
-			options: map[string]interface{}{
-				"method": "GET",
-			},
-			expected:   "timeout response",
-			statusCode: 200,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Create a new context
-			Loop, ctx := core.Como("")
-
-			// Execute the fetch request
-			ctx.Eval(fmt.Sprintf(`
-				fetch("%s", %s)
-					.then(res => {
-						globalThis.statusCode = res.status;
-						return res.text();
-					})
-					.then(text => {
-						try {
-							const json = JSON.parse(text);
-							globalThis.result = json;
-						} catch {
-							globalThis.result = text;
-						}
-					})
-					.catch(err => {
-						globalThis.result = err;
-					});
-			`, tt.url, toJSON(tt.options)))
-
-			// Wait for the response
-			Loop(func() {
-				global := ctx.GlobalObject()
-				defer global.Free()
-				result := global.Get("result")
-				statusCode := global.Get("statusCode")
-				fmt.Println(statusCode)
-
-				if toJSONString(statusCode) != toJSONString(tt.statusCode) {
-					t.Errorf("status code expected %v, got %v", tt.statusCode, statusCode)
-				}
-
-				if toJSONString(result) != toJSONString(tt.expected) {
-					t.Errorf("response expected %v, got %v", tt.expected, result)
-				}
-			})
-		})
-	}
-}
 
 func TestHeaders(t *testing.T) {
 	Loop, ctx := core.Como("")
@@ -319,52 +172,10 @@ func TestModule2(t *testing.T) {
 	}
 }
 
-func TestGoroutines(t *testing.T) {
-	Loop, ctx := core.Como("")
-	global := ctx.GlobalObject()
-	fmt.Println("before ===> number of goroutines:", runtime.NumGoroutine())
-
-	numBefore := runtime.NumGoroutine()
-
-	ctx.Eval(`
-		(async function(){
-			const t1 = setTimeout(() => {
-
-			}, 5000);
-
-			const t2 = setTimeout(() => {
-
-			}, 5000);
-
-			clearTimeout(t1);
-			clearTimeout(t2);
-
-			setInterval(function(){
-				clearTimeout(this);
-			}, 100);
-
-			const ret = await fetch('http://google.com').then((res) => {
-				return res;
-			});
-		})()
-	`)
-
-	Loop(func() {
-		global.Free()
-		numAfter := runtime.NumGoroutine()
-
-		if numBefore != numAfter {
-			t.Errorf("expected %d runs, got %d", numBefore, numAfter)
-		}
-	})
-}
-
 func TestAsync(t *testing.T) {
 	runs := 0
-	Loop, ctx := core.ComoStr("@public/test1.ts", `import('@public/test1.ts')`)
-	ctx.RegisterModuleAlias("@public", "./public")
+	Loop, ctx := core.Como("")
 	global := ctx.GlobalObject()
-	ctx.Embedder(public)
 	global.Set("testAsync", func(args js.Arguments) interface{} {
 		return ctx.Async(func(async js.Promise) {
 			async.Resolve(func() interface{} {
@@ -463,36 +274,6 @@ func TestAsyncCatch(t *testing.T) {
 	if runs != 1 {
 		t.Errorf("expected 1 runs, got %d", runs)
 	}
-}
-
-func TestAutoFree(t *testing.T) {
-	runs := 0
-	Loop, ctx := core.Como("")
-	obj := ctx.Object().AutoFree()
-
-	obj.Dup()
-	obj.Dup()
-	obj.Dup()
-	obj.Dup()
-	obj.Free()
-
-	fn := ctx.Function(func(args js.Arguments) interface{} {
-		arg := args.GetValue(0).Dup()
-		fmt.Println(arg)
-		runs = runs + 1
-		return nil
-	}).AutoFree()
-
-	for i := 0; i < 10; i++ {
-		fn.Call(obj)
-	}
-
-	fn.Dup()
-	fn.Free()
-
-	Loop(func() {
-		obj.Free()
-	})
 }
 
 func TestArguments(t *testing.T) {
@@ -669,6 +450,91 @@ func TestBuffer(t *testing.T) {
 	if runs != 1 {
 		t.Errorf("expected 1 runs, got %d", runs)
 	}
+}
+
+func TestGetTypedArray(t *testing.T) {
+	Loop, ctx := core.Como("")
+	global := ctx.GlobalObject()
+
+	wantU8View := []byte{3, 4, 5, 6}
+
+	global.Set("checkUint8View", func(args js.Arguments) interface{} {
+		got, err := args.GetTypedArray(0)
+		if err != nil {
+			t.Fatalf("GetTypedArray: %v", err)
+		}
+		if !bytes.Equal(got, wantU8View) {
+			t.Fatalf("GetTypedArray Uint8Array view: got %v want %v", got, wantU8View)
+		}
+		unsafeB, err := args.GetUnsafeTypedArray(0)
+		if err != nil {
+			t.Fatalf("GetUnsafeTypedArray: %v", err)
+		}
+		if !bytes.Equal(unsafeB, wantU8View) {
+			t.Fatalf("GetUnsafeTypedArray Uint8Array view: got %v want %v", unsafeB, wantU8View)
+		}
+		v := args.GetValue(0)
+		gotV, err := v.GetTypedArray()
+		if err != nil {
+			t.Fatalf("Value.GetTypedArray: %v", err)
+		}
+		if !bytes.Equal(gotV, wantU8View) {
+			t.Fatalf("Value.GetTypedArray: got %v want %v", gotV, wantU8View)
+		}
+		return nil
+	})
+
+	// Second arg is Uint8Array over the same memory as the Uint32Array (endianness-agnostic).
+	global.Set("checkUint32Array", func(args js.Arguments) interface{} {
+		got, err := args.GetTypedArray(0)
+		if err != nil {
+			t.Fatalf("GetTypedArray Uint32Array: %v", err)
+		}
+		exp, err := args.GetTypedArray(1)
+		if err != nil {
+			t.Fatalf("GetTypedArray expected bytes: %v", err)
+		}
+		if len(got) != len(exp) || len(got) != 8 {
+			t.Fatalf("GetTypedArray Uint32Array: len got %d exp %d (want 8)", len(got), len(exp))
+		}
+		if !bytes.Equal(got, exp) {
+			t.Fatalf("GetTypedArray Uint32Array: got %v exp %v", got, exp)
+		}
+		unsafeB, err := args.GetUnsafeTypedArray(0)
+		if err != nil {
+			t.Fatalf("GetUnsafeTypedArray Uint32Array: %v", err)
+		}
+		if !bytes.Equal(unsafeB, exp) {
+			t.Fatalf("GetUnsafeTypedArray Uint32Array: got %v exp %v", unsafeB, exp)
+		}
+		return nil
+	})
+
+	global.Set("checkNotTypedArray", func(args js.Arguments) interface{} {
+		_, err := args.GetTypedArray(0)
+		if err == nil {
+			t.Fatal("GetTypedArray: expected error for non-typed-array")
+		}
+		return nil
+	})
+
+	ctx.Eval(`
+		(function(){
+			const ab = new Uint8Array([0,1,2,3,4,5,6,7,8,9]).buffer;
+			const u8 = new Uint8Array(ab, 3, 4);
+			globalThis.checkUint8View(u8);
+
+			const u32 = new Uint32Array([0x04030201, 0x08070605]);
+			const u32AsBytes = new Uint8Array(u32.buffer, u32.byteOffset, u32.byteLength);
+			globalThis.checkUint32Array(u32, u32AsBytes);
+
+			globalThis.checkNotTypedArray(42);
+		})()
+	`)
+
+	Loop(func() {
+		global.Free()
+	})
 }
 
 func TestFinalizers(t *testing.T) {

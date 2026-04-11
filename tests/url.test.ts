@@ -332,10 +332,10 @@ describe('URL', async ({ test }) => {
         expect(url.origin).toBe('file://');
     });
 
-    test.skip('href getter returns full URL', ({ expect }) => {
+    test('href getter returns full URL', ({ expect }) => {
         const url = new URL('https://user:pass@example.com:8080/path?query=value#hash');
-        expect(url.href).toContain('example.com');
-        expect(url.href).toContain('/path');
+        expect(url.href.includes('example.com')).toBe(true);
+        expect(url.href.includes('/path')).toBe(true);
     });
 
     test('href setter updates URL', ({ expect }) => {
@@ -356,11 +356,10 @@ describe('URL', async ({ test }) => {
         expect(url.searchParams.get('foo')).toBe('bar');
     });
 
-    test.skip('searchParams modifications update search', ({ expect }) => {
+    test('searchParams modifications update search', ({ expect }) => {
         const url = new URL('https://example.com');
         url.searchParams.set('foo', 'bar');
-        expect(url.search).toContain('foo');
-        expect(url.search).toContain('bar');
+        expect(url.search).toBe('?foo=bar');
     });
 
     test('toString returns href', ({ expect }) => {
@@ -373,7 +372,7 @@ describe('URL', async ({ test }) => {
         expect(url.toJSON()).toBe(url.href);
     });
 
-    test.skip('complex URL with all components', ({ expect }) => {
+    test('complex URL with all components', ({ expect }) => {
         const url = new URL('https://user:pass@example.com:8080/path/to/resource?foo=bar&baz=qux#section');
         expect(url.protocol).toBe('https:');
         expect(url.username).toBe('user');
@@ -381,13 +380,13 @@ describe('URL', async ({ test }) => {
         expect(url.hostname).toBe('example.com');
         expect(url.port).toBe('8080');
         expect(url.pathname).toBe('/path/to/resource');
-        expect(url.search).toContain('foo=bar');
+        expect(url.search).toBe('?foo=bar&baz=qux');
         expect(url.hash).toBe('#section');
     });
 
-    test.skip('URL with IPv6 hostname', ({ expect }) => {
+    test('URL with IPv6 hostname', ({ expect }) => {
         const url = new URL('http://[2001:db8::1]:8080/');
-        expect(url.hostname).toContain('2001');
+        expect(url.hostname).toBe('[2001:db8::1]');
     });
 
     test('file:// URL', ({ expect }) => {
@@ -408,13 +407,13 @@ describe('URL', async ({ test }) => {
 });
 
 describe('URL and URLSearchParams integration', async ({ test }) => {
-    test.skip('searchParams updates URL search', ({ expect }) => {
+    test('searchParams updates URL search', ({ expect }) => {
         const url = new URL('https://example.com');
         url.searchParams.append('foo', 'bar');
         url.searchParams.append('baz', 'qux');
 
-        expect(url.search).toContain('foo=bar');
-        expect(url.search).toContain('baz=qux');
+        expect(url.search.includes('baz=qux')).toBe(true);
+        expect(url.search.includes('foo=bar')).toBe(true);
     });
 
     test('URL search updates affect searchParams', ({ expect }) => {

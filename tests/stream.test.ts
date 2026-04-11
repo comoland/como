@@ -915,7 +915,7 @@ describe('Stream Edge Cases', async ({ test }) => {
         const stream = new Readable();
 
         stream.on('data', () => {
-            assert.fail('Should not receive data');
+            assert.not.ok(true, 'Should not receive data');
         });
 
         stream.on('end', () => {

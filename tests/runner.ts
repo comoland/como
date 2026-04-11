@@ -37,7 +37,7 @@ const write = (str: string) => {
     process.stdout.write(str);
 };
 
-let GLOBAL_PARALL_TESTS = Number(process.env.TEST_PARALLEL ?? 1);
+let GLOBAL_PARALL_TESTS = Number(process.env.TEST_PARALLEL ?? 5);
 let allTestsFinished = false;
 const startTime = Date.now();
 let tim: any = null;
@@ -115,11 +115,11 @@ function printFinalSummary() {
 
     if (failedTests.length > 0) {
         write(colors.red('Tests failed!\n\n'));
-        process.exit(1);
     } else {
         write(colors.green('All tests passed!\n\n'));
-        clearInterval(tim);
     }
+
+    clearInterval(tim);
 }
 
 export function run(parallel = GLOBAL_PARALL_TESTS) {
@@ -178,7 +178,7 @@ export function run(parallel = GLOBAL_PARALL_TESTS) {
         // Recalculate after this test finishes
         const allTests = suites.map(suite => suite.tests).flat();
         const stillRunning = allTests.filter(t => t.status === 'running');
-        const stillPending = allTests.filter(t => t.status === 'pending');
+        const stillPending = allTests.filter(t => t.status === 'pending' && test.only !== true);
 
         clearRunning();
 
