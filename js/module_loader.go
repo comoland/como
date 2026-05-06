@@ -421,7 +421,7 @@ func (ctx *Context) bundleWithEsbuild(filename string) (string, error) {
 	})
 
 	if len(result.Errors) > 0 {
-		return "", fmt.Errorf("esbuild error: %s", result.Errors[0].Text)
+		return "", fmt.Errorf("esbuild error: %s in %s", result.Errors[0].Text, filename)
 	}
 
 	codeStr := string(result.OutputFiles[0].Contents)
@@ -465,7 +465,7 @@ func (ctx *Context) convertCJStoESM(filename, code string) (string, error) {
 	})
 
 	if len(trans.Errors) > 0 {
-		return "", fmt.Errorf("transform error: %s", trans.Errors[0].Text)
+		return "", fmt.Errorf("transform error (convertCJStoESM): %s in %s", trans.Errors[0].Text, filename)
 	}
 
 	codeStr = string(trans.Code)
@@ -479,7 +479,7 @@ func (ctx *Context) convertCJStoESM(filename, code string) (string, error) {
 
 	ret, ok := fn.Call().([]interface{})
 	if !ok {
-		return "", fmt.Errorf("failed to get module exports")
+		return "", fmt.Errorf("failed to get module exports (convertCJStoESM): %s in %s", filename)
 	}
 
 	var nStr strings.Builder
@@ -535,7 +535,7 @@ func (ctx *Context) bundleModTs(filename string) (string, error) {
 	})
 
 	if len(result.Errors) > 0 {
-		return "", fmt.Errorf("esbuild error: %s", result.Errors[0].Text)
+		return "", fmt.Errorf("esbuild error (bundleModTs): %s in %s", result.Errors[0].Text, filename)
 	}
 
 	content := result.OutputFiles[0].Contents
@@ -553,7 +553,7 @@ func (ctx *Context) transformJSON(code, filename string) (string, error) {
 	})
 
 	if len(result.Errors) > 0 {
-		return "", fmt.Errorf("transform error: %s", result.Errors[0].Text)
+		return "", fmt.Errorf("transform error (transformJSON): %s in %s", result.Errors[0].Text, filename)
 	}
 
 	return string(result.Code), nil
@@ -574,15 +574,20 @@ func (ctx *Context) transformTextAsset(code, filename, ext string) (string, erro
 	})
 
 	if len(result.Errors) > 0 {
-		return "", fmt.Errorf("transform error: %s", result.Errors[0].Text)
+		return "", fmt.Errorf("transform error (transformTextAsset): %s in %s", result.Errors[0].Text, filename)
 	}
 
 	return string(result.Code), nil
 }
 
 func (ctx *Context) transformTypeScript(filename, code string) (string, error) {
+	loader := api.LoaderTS
+	if strings.HasSuffix(filename, ".tsx") {
+		loader = api.LoaderTSX
+	}
+
 	result := api.Transform(code, api.TransformOptions{
-		Loader:     api.LoaderTSX,
+		Loader:     loader,
 		Sourcemap:  api.SourceMapExternal,
 		Target:     api.ESNext,
 		Format:     api.FormatDefault,
@@ -591,7 +596,7 @@ func (ctx *Context) transformTypeScript(filename, code string) (string, error) {
 	})
 
 	if len(result.Errors) > 0 {
-		return "", fmt.Errorf("transform error: %s", result.Errors[0].Text)
+		return "", fmt.Errorf("transform error (transformTypeScript): %s in %s", result.Errors[0].Text, filename)
 	}
 
 	ctx.ModuleLoader.addSourceMap(filename, result.Map)
@@ -676,7 +681,7 @@ func (ctx *Context) LoadMainModule(filename string) (*C.JSModuleDef, error) {
 func (ctx *Context) LoadMainModuleString(filename string, code string) *C.JSModuleDef {
 	result, err := ctx.transformModule(filename, code, false)
 	if err != nil {
-		ctx.Throw(err.Error())
+		ctx.Throwf("failed to load main module %s: %s", filename, err.Error())
 		return nil
 	}
 	return ctx.LoadModuleStr(filename, result, 1)
