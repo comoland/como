@@ -1,4 +1,4 @@
-import { Blob } from './node/js/blob.js';
+import { Blob } from 'std:blob';
 
 console.log('Test: Creating simple blob');
 

@@ -1,4 +1,4 @@
-import { describe, test, expect, assert } from './runner';
+import { describe, assert } from 'como:test';
 import exec from 'std:exec';
 
 describe('std:exec - Security', async ({ test }) => {

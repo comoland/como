@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { describe, assert } from './runner';
+import { describe, assert } from 'como:test';
 
 process.registerAlias('@alias', path.resolve(import.meta.dirname, 'fixtures', 'alias'));
 process.registerAlias('@alias2', './tests/fixtures/alias');

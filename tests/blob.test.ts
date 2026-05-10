@@ -1,5 +1,5 @@
 import { Blob, File, createObjectURL, revokeObjectURL, blobFromObjectUrl } from 'web:blob';
-import { describe, assert } from './runner';
+import { describe, assert } from 'como:test';
 
 async function assertArrayBufferEquals(actual: ArrayBuffer, expected: Uint8Array, message: string) {
     const actualArray = new Uint8Array(actual);

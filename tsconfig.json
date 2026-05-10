@@ -19,7 +19,8 @@
     "baseUrl": ".",
     "rootDir": ".",
     "paths": {
-      "como:sqlite": ["./lib/como/types/sqlite.d.ts"]
+      "como:sqlite": ["./lib/como/types/sqlite.d.ts"],
+      "como:test": ["./lib/como/js/test.ts"]
     }
   },
   "exclude": [

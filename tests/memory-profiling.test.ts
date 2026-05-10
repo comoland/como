@@ -1,4 +1,4 @@
-import { describe, assert, sleep } from './runner';
+import { describe, assert, sleep } from 'como:test';
 import { MemoryProfiler, detectMemoryLeak } from 'std:memory-profiler';
 
 /**

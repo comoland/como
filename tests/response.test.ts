@@ -1,4 +1,4 @@
-import { describe, assert } from './runner';
+import { describe, assert } from 'como:test';
 
 describe('Response', async ({ test }) => {
     test('constructs with defaults and text body', async () => {

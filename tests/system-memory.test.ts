@@ -1,4 +1,4 @@
-import { describe, assert, sleep } from './runner';
+import { describe, assert, sleep } from 'como:test';
 import { memoryUsage, gc, formatBytes, memoryStats, goroutineCount } from 'std:system';
 
 describe('std:system - memory basics', async ({ test }) => {

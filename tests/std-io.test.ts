@@ -1,4 +1,4 @@
-import { describe, assert, expect } from './runner';
+import { describe, assert, expect } from 'como:test';
 // @ts-ignore runtime module provided by Como
 import { Reader, Writer, readerFromCallback, writerFromCallback, getReaderHandle, getWriterHandle } from 'std:io';
 

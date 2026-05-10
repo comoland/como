@@ -1,4 +1,4 @@
-import { describe, assert } from './runner';
+import { describe, assert } from 'como:test';
 import server2 from 'std:server2';
 
 describe('fetch basics', async ({ test }) => {

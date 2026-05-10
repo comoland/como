@@ -1,4 +1,4 @@
-import { describe, test } from './runner';
+import { describe } from 'como:test';
 
 describe('URLSearchParams', async ({ test }) => {
     test('construct from string', ({ expect }) => {

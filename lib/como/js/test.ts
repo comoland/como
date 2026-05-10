@@ -1,7 +1,64 @@
-import { colors, expect, assert, sleep, timeThis, promiso, awaitFor } from '../test/mod';
+import assert from 'como:assert';
+import colors from 'como:colors';
+import expect from 'como:expect';
 
-export { sleep, assert, expect, timeThis, promiso, awaitFor };
-/* eslint-disable no-console */
+export { assert, expect };
+export function timeThis() {
+    const start = Date.now();
+
+    let final = 0;
+
+    return {
+        end: () => {
+            final = Date.now() - start;
+            return final;
+        },
+        get: () => {
+            return final;
+        }
+    };
+}
+
+export function bench() {
+    const start = Date.now();
+
+    return () => {
+        const end = Date.now();
+        console.log('ended in ===> ', end - start);
+    };
+}
+
+
+export const promiso = () => {
+    let resolve: (value: void | PromiseLike<void>) => void = () => {};
+    let reject: (value: void | PromiseLike<void>) => void = () => {};
+
+    const promise = new Promise<void>((res, rej) => {
+        resolve = res;
+        reject = rej;
+    });
+
+    return {
+        promise,
+        resolve,
+        reject
+    };
+};
+
+export function sleep(ms: number) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+export const awaitFor = async (condition: () => boolean) => {
+    return new Promise((resolve, reject) => {
+        const interval = setInterval(() => {
+            if (condition()) {
+                clearInterval(interval);
+                resolve(void 0);
+            }
+        }, 10);
+    });
+};
 
 type TestFunction = (ctx: { expect: typeof expect; assert: typeof assert; done: () => void }) => Promise<any> | any;
 export const test = (name: string, fn: TestFunction, options?: { timeout?: number }) => {
@@ -255,7 +312,7 @@ export async function describe(
         const fnCopy = testFn;
         const fn = async (ctx: any) => {
             const p = promiso();
-            let promise = Promise.resolve();
+            let promise = Promise.resolve<any>(void 0);
 
             const done = () => {
                 p.resolve();

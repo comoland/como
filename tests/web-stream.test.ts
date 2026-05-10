@@ -1,4 +1,4 @@
-import { describe, assert } from './runner';
+import { describe, assert } from 'como:test';
 
 describe('ReadableStream basics', async ({ test }) => {
     test('ReadableStream should be available', () => {

@@ -1,4 +1,4 @@
-import { describe, assert } from './runner';
+import { describe, assert } from 'como:test';
 
 describe('TextEncoder', async ({ test }) => {
     test('should create TextEncoder instance', async ({ expect }) => {
@@ -68,12 +68,24 @@ describe('TextEncoder', async ({ test }) => {
         expect(() => {
             // @ts-expect-error
             encoder.encodeInto(123, new Uint8Array(10));
-        }).toThrow(/TypeError/);
+        }).toThrow((error) => {
+            expect(error).toBeInstanceOf(TypeError);
+            if (error instanceof Error) {
+                return error.message.includes('Source must be a string');
+            }
+            return false;
+        });
 
         expect(() => {
             // @ts-expect-error
             encoder.encodeInto('Hello', 'not-a-buffer');
-        }).toThrow(/TypeError/);
+        }).toThrow((error) => {
+            expect(error).toBeInstanceOf(TypeError);
+            if (error instanceof Error) {
+                return error.message.includes('Destination must be a Uint8Array');
+            }
+            return false;
+        });
     });
 });
 
@@ -199,11 +211,15 @@ describe('TextDecoder', async ({ test }) => {
 
     test('should throw on invalid input type', async ({ expect }) => {
         const decoder = new TextDecoder();
-
         expect(() => {
             // @ts-expect-error
             decoder.decode('not-a-buffer');
-        }).toThrow(/TypeError/);
+        }).toThrow((error) => {
+            if (error instanceof Error) {
+                return error.message.includes('Input must be an ArrayBuffer, TypedArray, or DataView');
+            }
+            return false;
+        });
     });
 
     test.skip('should throw on unsupported encoding', async ({ expect }) => {

@@ -1,5 +1,5 @@
 // Test to verify GetTypedArray handles byteOffset correctly
-import { Blob } from './node/js/blob.js';
+import { Blob } from 'std:blob';
 
 console.log('=== Testing TypedArray with byteOffset ===\n');
 

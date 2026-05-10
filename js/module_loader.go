@@ -361,6 +361,15 @@ func (ctx *Context) loadCoreModule(filename string, coreFs CoreModule) (*moduleL
 		return nil, fmt.Errorf("failed to read core module %s: %w", filename, err)
 	}
 
+	if strings.HasSuffix(coreFs.Path, ".ts") {
+		ret, err := ctx.transformTypeScript(filename, string(code))
+		if err != nil {
+			return nil, err
+		}
+
+		code = []byte(ret)
+	}
+
 	codeStr := string(code)
 	if strings.Contains(codeStr, "globalThis.NamedExports") {
 		codeStr, err = ctx.processNamedExports(filename, codeStr)
@@ -412,7 +421,7 @@ func (ctx *Context) bundleWithEsbuild(filename string) (string, error) {
 		MinifySyntax:     true,
 		External:         ctx.externals,
 		Platform:         api.PlatformNode,
-		Define:           map[string]string{"process.env.NODE_ENV": "'development'"},
+		Define:           map[string]string{"process.env.NODE_ENV": "'production'"},
 		Bundle:           true,
 		Target:           api.ESNext,
 		Format:           api.FormatESModule,
@@ -442,6 +451,10 @@ func (ctx *Context) bundleWithEsbuild(filename string) (string, error) {
 	}
 
 	return codeStr, nil
+}
+
+func (ctx *Context) BundleModule(filename string) (string, error) {
+	return ctx.bundleWithEsbuild(filename)
 }
 
 func (ctx *Context) convertCJStoESM(filename, code string) (string, error) {

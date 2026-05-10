@@ -1,4 +1,4 @@
-import { describe, assert } from './runner';
+import { describe, assert } from 'como:test';
 import fs from 'fs/promises';
 import path from 'path';
 

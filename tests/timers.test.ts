@@ -1,4 +1,4 @@
-import { test, sleep, describe, assert, timeThis, promiso, awaitFor } from './runner';
+import { sleep, describe, assert, timeThis, promiso, awaitFor } from 'como:test';
 
 describe('timers', async ({ test }) => {
     test('setTimeout should execute callback after delay', async () => {

@@ -73,6 +73,20 @@ func registerBuild(ctx *js.Context) {
 		"es5":    int(api.ES5),
 	})
 
+	mod.Export("bundleModule", func(args1 js.Arguments) any {
+		filename, ok := args1.Get(0).(string)
+		if !ok {
+			return ctx.Throw("filename must be a string")
+		}
+
+		code, err := ctx.BundleModule(filename)
+		if err != nil {
+			return ctx.Throw(err.Error())
+		}
+
+		return code
+	})
+
 	// build.bundle
 	mod.Export("build", func(args1 js.Arguments) interface{} {
 		plugins := []api.Plugin{}

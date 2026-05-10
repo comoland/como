@@ -1,4 +1,4 @@
-import { describe, assert, expect } from './runner';
+import { describe, assert, expect } from 'como:test';
 import { nowInZone, toZone, getOffset, localToUTC, utcToLocal } from 'std:time';
 
 describe('std:time', async ({ test }) => {

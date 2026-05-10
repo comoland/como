@@ -1,4 +1,4 @@
-import { describe, assert } from './runner';
+import { describe, assert } from 'como:test';
 import { Child1 } from './fixtures/nested/child1.js';
 
 // a dummy type

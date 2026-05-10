@@ -1,4 +1,4 @@
-import { describe, expect } from './runner';
+import { describe, expect } from 'como:test';
 // @ts-ignore Como runtime module
 import { createServer, ServerRequest, ServerResponse } from 'std:server';
 
