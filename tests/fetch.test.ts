@@ -29,6 +29,23 @@ describe('fetch basics', async ({ test }) => {
                         })
                     );
                     break;
+                case '/post-form': {
+                    const contentType = req.header('Content-Type');
+                    const rawBody = req.buffer();
+                    const bodyBytes = rawBody instanceof Uint8Array ? rawBody : new Uint8Array(rawBody);
+                    const bodyText = new TextDecoder().decode(bodyBytes);
+                    res.header('Content-Type', 'application/json');
+                    res.body(
+                        JSON.stringify({
+                            contentType,
+                            rawLength: bodyBytes.byteLength,
+                            includesTextField: bodyText.includes('name="text"'),
+                            includesFileField: bodyText.includes('filename="data.bin"'),
+                            includesFileType: bodyText.includes('Content-Type: text/plain')
+                        })
+                    );
+                    break;
+                }
                 case '/test':
                     res.header('Content-Type', 'application/json');
                     res.body(JSON.stringify({ message: 'test response' }));
@@ -113,6 +130,22 @@ describe('fetch basics', async ({ test }) => {
             const buffer2Data = await buffer2Response.arrayBuffer();
             assert.equal(Buffer.from(buffer2Data).length, 4);
             assert.equal(Buffer.from(buffer2Data).toString(), 'bcda');
+
+            const formData = new FormData();
+            formData.append('text', 'value');
+            formData.append('file', new Blob([new Uint8Array([1, 2, 3])], { type: 'text/plain' }), 'data.bin');
+
+            const formResponse = await fetch(`${baseUrl}/post-form`, {
+                method: 'POST',
+                body: formData
+            });
+            const formResult = await formResponse.json();
+            assert.equal(formResponse.status, 200);
+            assert.ok(formResult.contentType.includes('multipart/form-data'));
+            assert.ok(formResult.rawLength > 0);
+            assert.ok(formResult.includesTextField);
+            assert.ok(formResult.includesFileField);
+            assert.ok(formResult.includesFileType);
         } catch (e) {
             throw e;
         } finally {
@@ -133,11 +166,5 @@ describe('fetch basics', async ({ test }) => {
         assert.equal(headers.get('Content-Type'), 'application/json');
         assert.equal(headers.get('X-Custom'), 'value, value2');
         assert.equal(headers.get('X-New'), 'new-value');
-    });
-
-    test.skip('form data', async () => {
-        const formData = new FormData();
-        formData.append('text', 'value');
-        formData.append('file', new Blob([new Uint8Array([1, 2, 3])], { type: 'text/plain' }));
     });
 });

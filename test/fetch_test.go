@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,32 +167,49 @@ func TestHeaders(t *testing.T) {
 }
 
 func TestFormData(t *testing.T) {
-	Loop, ctx := core.Como("")
-	defer ctx.Free()
-
-	// Test FormData
 	code := `
-		const formData = new FormData();
-		formData.append('text', 'value');
-		formData.append('file', {
-			name: 'test.txt',
-			value: new Uint8Array([1, 2, 3])
+		import * as ops from 'formdata.go';
+
+		const id = ops.op_formdata_create();
+		ops.op_formdata_append(id, {
+			name: 'text',
+			valueKind: 'text',
+			text: 'value'
 		});
 
-		const result = {
-			contentType: formData.getHeaders()
-		};
+		const encoded = ops.op_formdata_encode(id);
+		ops.op_formdata_remove(id);
 
-		globalThis.result = result;
+		globalThis.result = {
+			contentType: encoded.contentType,
+			size: encoded.bytes.byteLength
+		};
 	`
 
-	ctx.Eval(code)
+	Loop, ctx := core.ComoStr("test-formdata.js", code)
+	defer ctx.Free()
 
-	// Wait for the response and verify FormData
 	Loop(func() {
-		result := ctx.GlobalObject().Get("result").(js.Value)
-		if result.Get("contentType").(js.Value).String() == "" {
-			t.Error("Expected FormData to have content type")
+		result := ctx.GlobalObject().GetValue("result")
+		if result.IsUndefined() || result.IsNull() {
+			return
+		}
+
+		contentType := result.GetValue("contentType").String()
+		if contentType == "" || !strings.Contains(contentType, "multipart/form-data") {
+			t.Errorf("Expected multipart content type, got %q", contentType)
+		}
+
+		sizeGo := result.GetValue("size").ToGo()
+		sizeValue, ok := sizeGo.(float64)
+		if !ok {
+			if intValue, intOk := sizeGo.(int64); intOk {
+				sizeValue = float64(intValue)
+				ok = true
+			}
+		}
+		if !ok || sizeValue <= 0 {
+			t.Error("Expected encoded FormData body to have non-zero size")
 		}
 	})
 }

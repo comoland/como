@@ -15,7 +15,7 @@
     "noEmit": true,
     "moduleResolution": "node",
     "resolveJsonModule": true,
-    "lib": ["esnext", "DOM", "esnext.asynciterable"],
+    "lib": ["esnext", "DOM", "esnext.asynciterable", "DOM.Iterable"],
     "baseUrl": ".",
     "rootDir": ".",
     "paths": {

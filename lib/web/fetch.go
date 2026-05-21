@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/ioutil"
-	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -89,92 +88,6 @@ func (e *FetchError) Error() string {
 func registerFetch(ctx *js.Context) {
 	global := ctx.GlobalObject()
 	defer global.Free()
-	// FormData implementation
-	global.SetConstructor("FormData", func(args js.Arguments) interface{} {
-		form := new(bytes.Buffer)
-		writer := multipart.NewWriter(form)
-
-		return map[string]interface{}{
-			"append": func(args js.Arguments) interface{} {
-				key := args.GetString(0)
-				formField, err := writer.CreateFormField(key)
-
-				if err != nil {
-					return ctx.Throw(err.Error())
-				}
-
-				switch val := args.Get(1).(type) {
-				case string:
-					formField.Write([]byte(val))
-				case []byte:
-					formField.Write(val)
-				case map[string]interface{}:
-					name := val["name"].(string)
-					buf := val["value"].([]uint8)
-
-					if tmp, err := writer.CreateFormFile(key, name); err == nil {
-						tmp.Write(buf)
-					} else {
-						return nil
-					}
-				default:
-					err = fmt.Errorf("unknown arg type %T", val)
-				}
-
-				if err != nil {
-					return ctx.Throw(err.Error())
-				}
-
-				return nil
-			},
-			"delete": func(args js.Arguments) interface{} {
-				// Not implemented in standard FormData
-				return nil
-			},
-			"get": func(args js.Arguments) interface{} {
-				// Not implemented in standard FormData
-				return nil
-			},
-			"getAll": func(args js.Arguments) interface{} {
-				// Not implemented in standard FormData
-				return nil
-			},
-			"has": func(args js.Arguments) interface{} {
-				// Not implemented in standard FormData
-				return false
-			},
-			"set": func(args js.Arguments) interface{} {
-				// Not implemented in standard FormData
-				return nil
-			},
-			"entries": func(args js.Arguments) interface{} {
-				// Not implemented in standard FormData
-				return nil
-			},
-			"keys": func(args js.Arguments) interface{} {
-				// Not implemented in standard FormData
-				return nil
-			},
-			"values": func(args js.Arguments) interface{} {
-				// Not implemented in standard FormData
-				return nil
-			},
-			"forEach": func(args js.Arguments) interface{} {
-				// Not implemented in standard FormData
-				return nil
-			},
-			"getHeaders": func(args js.Arguments) interface{} {
-				return map[string]interface{}{
-					"Content-Type": writer.FormDataContentType(),
-				}
-			},
-			"buffer": func(args js.Arguments) interface{} {
-				writer.Close()
-				return form.Bytes()
-			},
-		}
-	})
-
 	// Headers implementation
 	global.SetConstructor("Headers", func(args js.Arguments) interface{} {
 		headers := NewHeaders()
@@ -409,8 +322,31 @@ func registerFetch(ctx *js.Context) {
 						return
 					}
 					response["bodyUsed"] = true
-					// Not implemented
-					async.Reject("FormData parsing not implemented")
+
+					contentType := res.Header.Get("Content-Type")
+					if contentType == "" {
+						async.Reject("Content-Type header missing for FormData parsing")
+						return
+					}
+
+					entries, err := decodeMultipartFormData(respBody, contentType)
+					if err != nil {
+						async.Reject(err.Error())
+						return
+					}
+
+					id := globalFormDataStore.create()
+					record, recordErr := globalFormDataStore.get(id)
+					if recordErr != nil {
+						async.Reject(recordErr.Error())
+						return
+					}
+
+					globalFormDataStore.mu.Lock()
+					record.entries = entries
+					globalFormDataStore.mu.Unlock()
+
+					async.Resolve(id)
 				})
 			}
 

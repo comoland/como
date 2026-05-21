@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	bodyKindNone  = "none"
-	bodyKindBytes = "bytes"
-	bodyKindBlob  = "blob"
+	bodyKindNone     = "none"
+	bodyKindBytes    = "bytes"
+	bodyKindBlob     = "blob"
+	bodyKindFormData = "formdata"
 )
 
 type requestRecord struct {
@@ -28,6 +29,7 @@ type requestRecord struct {
 	bodyKind    string
 	body        []byte
 	blobParts   []string
+	formDataId  string
 	contentType string
 	bodyUsed    bool
 }
@@ -75,6 +77,7 @@ func (r *requestRecord) cloneWithoutID() *requestRecord {
 		bodyKind:    r.bodyKind,
 		body:        bodyCopy,
 		blobParts:   blobPartsCopy,
+		formDataId:  r.formDataId,
 		contentType: r.contentType,
 		bodyUsed:    false,
 	}
@@ -129,6 +132,13 @@ func (s *requestStore) clone(id string) (*requestRecord, error) {
 	}
 
 	cloned := record.cloneWithoutID()
+	if cloned.formDataId != "" {
+		newFormDataID, err := globalFormDataStore.clone(cloned.formDataId)
+		if err != nil {
+			return nil, err
+		}
+		cloned.formDataId = newFormDataID
+	}
 	cloned.id = generateUUID()
 	s.records[cloned.id] = cloned
 	return cloned, nil
@@ -159,13 +169,59 @@ func (s *requestStore) consumeBody(id string) ([]byte, error) {
 		record.body = make([]byte, len(data))
 		copy(record.body, data)
 		record.blobParts = nil
+		record.formDataId = ""
 	} else {
 		record.body = nil
 		record.blobParts = nil
+		record.formDataId = ""
 		record.bodyKind = bodyKindNone
 	}
 
 	return data, nil
+}
+
+func (s *requestStore) consumeForFetch(id string) ([]byte, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	record, ok := s.records[id]
+	if !ok {
+		return nil, "", fmt.Errorf("request not found: %s", id)
+	}
+
+	if record.bodyUsed {
+		return nil, "", fmt.Errorf("body already used")
+	}
+
+	data, err := record.readBody()
+	if err != nil {
+		return nil, "", err
+	}
+
+	contentType := record.contentType
+	if record.bodyKind == bodyKindFormData && record.formDataId != "" {
+		encodedType, _, encodeErr := encodeFormDataByID(globalFormDataStore, record.formDataId)
+		if encodeErr != nil {
+			return nil, "", encodeErr
+		}
+		contentType = encodedType
+	}
+
+	record.bodyUsed = true
+	if len(data) > 0 {
+		record.bodyKind = bodyKindBytes
+		record.body = make([]byte, len(data))
+		copy(record.body, data)
+		record.blobParts = nil
+		record.formDataId = ""
+	} else {
+		record.body = nil
+		record.blobParts = nil
+		record.formDataId = ""
+		record.bodyKind = bodyKindNone
+	}
+
+	return data, contentType, nil
 }
 
 func (r *requestRecord) readBody() ([]byte, error) {
@@ -198,6 +254,13 @@ func (r *requestRecord) readBody() ([]byte, error) {
 			result = append(result, chunk...)
 		}
 		return result, nil
+	case bodyKindFormData:
+		if r.formDataId == "" {
+			return []byte{}, nil
+		}
+
+		_, body, err := encodeFormDataByID(globalFormDataStore, r.formDataId)
+		return body, err
 	default:
 		return nil, fmt.Errorf("unknown body kind: %s", r.bodyKind)
 	}
@@ -216,6 +279,7 @@ type requestCreatePayload struct {
 	Keepalive   bool              `mapstructure:"keepalive"`
 	BodyKind    string            `mapstructure:"bodyKind"`
 	BlobParts   []string          `mapstructure:"blobParts"`
+	FormDataId  string            `mapstructure:"formDataId"`
 	ContentType string            `mapstructure:"contentType"`
 }
 
@@ -270,6 +334,10 @@ func registerRequest(ctx *js.Context) {
 			if len(payload.BlobParts) == 0 {
 				return ctx.Throw("blob body requires part IDs")
 			}
+		case bodyKindFormData:
+			if payload.FormDataId == "" {
+				return ctx.Throw("formdata body requires formDataId")
+			}
 		default:
 			return ctx.Throw(fmt.Sprintf("unsupported bodyKind '%s'", bodyKind))
 		}
@@ -288,6 +356,7 @@ func registerRequest(ctx *js.Context) {
 			bodyKind:    bodyKind,
 			body:        bodyBytes,
 			blobParts:   payload.BlobParts,
+			formDataId:  payload.FormDataId,
 			contentType: payload.ContentType,
 			bodyUsed:    false,
 		}
@@ -362,5 +431,64 @@ func registerRequest(ctx *js.Context) {
 		}
 
 		return data
+	})
+
+	mod.Export("op_request_consume_formdata", func(args js.Arguments) interface{} {
+		if args.Len() == 0 {
+			return ctx.Throw("op_request_consume_formdata requires request id")
+		}
+
+		id, ok := args.Get(0).(string)
+		if !ok {
+			return ctx.Throw("request id must be string")
+		}
+
+		store.mu.Lock()
+		defer store.mu.Unlock()
+
+		record, ok := store.records[id]
+		if !ok {
+			return ctx.Throw(fmt.Sprintf("request not found: %s", id))
+		}
+
+		if record.bodyUsed {
+			return ctx.Throw("body already used")
+		}
+
+		if record.bodyKind != bodyKindFormData || record.formDataId == "" {
+			return ctx.Throw("Request body is not FormData")
+		}
+
+		clonedID, err := globalFormDataStore.clone(record.formDataId)
+		if err != nil {
+			return ctx.Throw(err.Error())
+		}
+
+		record.bodyUsed = true
+		return clonedID
+	})
+
+	mod.Export("op_request_consume_for_fetch", func(args js.Arguments) interface{} {
+		if args.Len() == 0 {
+			return ctx.Throw("op_request_consume_for_fetch requires request id")
+		}
+
+		id, ok := args.Get(0).(string)
+		if !ok {
+			return ctx.Throw("request id must be string")
+		}
+
+		data, contentType, err := store.consumeForFetch(id)
+		if err != nil {
+			return ctx.Throw(err.Error())
+		}
+
+		result := map[string]interface{}{
+			"bytes": data,
+		}
+		if contentType != "" {
+			result["contentType"] = contentType
+		}
+		return result
 	})
 }

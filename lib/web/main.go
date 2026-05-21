@@ -6,6 +6,7 @@ import (
 
 func Register(ctx *js.Context) {
 	registerBlob(ctx)
+	registerFormData(ctx)
 	registerURL(ctx)
 	registerTextEncoder(ctx)
 	registerRequest(ctx)
