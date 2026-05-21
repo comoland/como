@@ -955,7 +955,7 @@ func (ctx *Context) STDLoop() {
 func (ctx *Context) Await(v Value) Value {
 	if !v.IsPromise() {
 		// Not a promise, return as-is
-		return v
+		return v.Dup()
 	}
 
 	var ret C.JSValue
@@ -975,6 +975,99 @@ func (ctx *Context) Await(v Value) Value {
 	}
 
 	return ctx.Value(ret)
+}
+
+func (ctx *Context) AsyncFunction(v Value) struct {
+	Call func(args any) any
+	Free func()
+} {
+	fn := v.Dup()
+
+	return struct {
+		Call func(args any) any
+		Free func()
+	}{
+		Call: func(args any) any {
+			ctx.Add()
+			var ret any
+
+			go func() {
+				ctx.Channel <- func() {
+					arguments := ctx.GoToJSValue(args)
+					defer arguments.Free()
+					promisefn := fn.JsCall(arguments)
+					defer promisefn.Free()
+					vv := ctx.Await(promisefn)
+					defer vv.Free()
+					ret = vv.ToGo()
+					// return ret.ToGo()
+					ctx.Done()
+				}
+			}()
+
+			ctx.Wait()
+			return ret
+			// }()
+			// ctx.Wait()
+
+		},
+		Free: func() {
+			fn.Free()
+		},
+	}
+}
+
+func (ctx *Context) AwaitSyncx(v Value) Promise {
+	return ctx.Async(func(async Promise) {
+		ctx.Add()
+		var val Value
+		ctx.Channel <- func() {
+			val = ctx.Await(v)
+			ctx.Done()
+		}
+		ctx.Wait()
+
+		async.Resolve(func() interface{} {
+			defer v.Free()
+			return val
+		})
+	})
+}
+
+func (ctx *Context) AwaitSync(v Value) Promise {
+	return ctx.Async(func(async Promise) {
+		var ret C.JSValue
+		var state int
+		for {
+			state = int(C.JS_PromiseState(ctx.c, v.c))
+			if state == C.JS_PROMISE_FULFILLED {
+				ret = C.JS_PromiseResult(ctx.c, v.c)
+				break
+			} else if state == C.JS_PROMISE_REJECTED {
+				ret = C.JS_PromiseResult(ctx.c, v.c)
+				break
+			} else if state == C.JS_PROMISE_PENDING {
+				ctx.Channel <- func() {
+					time.Sleep(1 * time.Millisecond)
+					ctx.LoopOnce()
+				}
+			} else {
+				break
+			}
+		}
+
+		if state == C.JS_PROMISE_FULFILLED {
+			async.Resolve(func() interface{} {
+				defer v.Free()
+				return ctx.Value(ret)
+			})
+		} else if state == C.JS_PROMISE_REJECTED {
+			async.Reject(func() interface{} {
+				defer v.Free()
+				return ctx.Value(ret)
+			})
+		}
+	})
 }
 
 func (ctx *Context) GC() {

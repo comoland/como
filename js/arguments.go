@@ -343,3 +343,8 @@ func (args Arguments) Slice(low int, high int) Arguments {
 	var s []C.JSValueConst = args.argv[low:high]
 	return Arguments{Ctx: args.Ctx, argc: len(s), argv: s}
 }
+
+func (args Arguments) toCArgs() (C.JSValue, C.int, *C.JSValueConst) {
+	cArgs := (*C.JSValueConst)(unsafe.Pointer(&args.argv[0]))
+	return args.This.c, C.int(len(args.argv)), cArgs
+}

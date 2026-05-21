@@ -90,7 +90,7 @@ func registerFetch(ctx *js.Context) {
 	global := ctx.GlobalObject()
 	defer global.Free()
 	// FormData implementation
-	global.Set("FormData", func(args js.Arguments) interface{} {
+	global.SetConstructor("FormData", func(args js.Arguments) interface{} {
 		form := new(bytes.Buffer)
 		writer := multipart.NewWriter(form)
 
@@ -162,6 +162,15 @@ func registerFetch(ctx *js.Context) {
 			"forEach": func(args js.Arguments) interface{} {
 				// Not implemented in standard FormData
 				return nil
+			},
+			"getHeaders": func(args js.Arguments) interface{} {
+				return map[string]interface{}{
+					"Content-Type": writer.FormDataContentType(),
+				}
+			},
+			"buffer": func(args js.Arguments) interface{} {
+				writer.Close()
+				return form.Bytes()
 			},
 		}
 	})

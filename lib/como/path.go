@@ -1,6 +1,7 @@
 package como
 
 import (
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -131,6 +132,70 @@ func comoPathImpl(ctx *js.Context) any {
 		}
 
 		return nil
+	}
+
+	path["walk2"] = func(args js.Arguments) interface{} {
+
+		dir, ok := args.Get(0).(string)
+		if !ok {
+			return ctx.Throw("path must be a string")
+		}
+
+		fn := args.GetValue(1)
+		if !fn.IsFunction() {
+			return ctx.Throw("fn must be a function")
+		}
+
+		callback := ctx.AsyncFunction(fn)
+
+		async := ctx.Async(func(async js.Promise) {
+			err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+				// fmt.Println("got here", path, info, err)
+				if err != nil {
+					return err
+				}
+
+				// fmt.Println("got here", path, info, err.Error())
+				// args := ctx.NewArguments(path, map[string]interface{}{
+				// 	"isDir": info.IsDir(),
+				// 	"name":  info.Name(),
+				// })
+
+				args := map[string]interface{}{
+					"path":  path,
+					"isDir": info.IsDir(),
+					"name":  info.Name(),
+				}
+
+				// defer args.Free()
+
+				callback.Call(args)
+
+				// defer args.Free()
+				// fmt.Println("ret", ret)
+				// if ret == false {
+				// 	return filepath.SkipDir
+				// }
+
+				return nil
+			})
+
+			if err != nil {
+				async.Reject(err.Error())
+				return
+			}
+
+			fmt.Println("done")
+
+			async.Resolve(nil)
+		})
+
+		async.Finally(func(args js.Arguments) interface{} {
+			callback.Free()
+			return nil
+		})
+
+		return async
 	}
 
 	// path.walkFS same as path.walk except it runs on embedded files/directories

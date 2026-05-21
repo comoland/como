@@ -12,6 +12,55 @@ func Register(ctx *js.Context) {
 	path := comoPathImpl(ctx)
 	var defaults = map[string]any{
 		"path": path,
+		"op_sync": func(args js.Arguments) any {
+			fn := args.GetValue(0)
+			v := fn.JsCall(args.GetValue(1))
+			defer v.Free()
+			ret := ctx.Await(v)
+
+			if ret.IsError() {
+				return ctx.Throw(ret)
+			}
+
+			return ret
+		},
+		"op_async": func(args js.Arguments) any {
+			fn := args.GetValue(0)
+			v := fn.JsCall(args.GetValue(1))
+			return ctx.AwaitSync(v)
+		},
+		"op_async_sync": func(args js.Arguments) any {
+			fn := args.GetValue(0).Dup()
+
+			return ctx.Async(func(async js.Promise) {
+				i := 0
+				for {
+					time.Sleep(1 * time.Millisecond)
+					// fmt.Println("op_async_sync")
+					i++
+					ctx.Add()
+					ctx.Channel <- func() {
+						v := fn.JsCall(ctx.GoToJSValue(i))
+						defer v.Free()
+						vv := ctx.Await(v)
+						defer vv.Free()
+						fmt.Println("op_async_sync value 2", vv)
+						ctx.Done()
+					}
+
+					ctx.Wait()
+					if i > 3 {
+						fmt.Println("op_async_sync break --------------------", i)
+						break
+					}
+				}
+
+				async.Resolve(func() interface{} {
+					fn.Free()
+					return nil
+				})
+			})
+		},
 		"print": func(args js.Arguments) any {
 			request := args.JsValueToString(0)
 			fmt.Print(request)

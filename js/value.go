@@ -115,8 +115,8 @@ func (v Value) CallArgs(args Arguments) interface{} {
 
 	ctx := v.ctx
 	fn := v.c
-	cArgs := (*C.JSValueConst)(unsafe.Pointer(&args.argv[0]))
-	ret := C.JS_Call(ctx.c, fn, args.This.c, C.int(len(args.argv)), cArgs)
+	a0, a1, a2 := args.toCArgs()
+	ret := C.JS_Call(ctx.c, fn, a0, a1, a2)
 	defer ctx.FreeValue(ret)
 
 	var goRet = ctx.JsToGoValue(ret)
@@ -128,15 +128,24 @@ func (v Value) CallArgs(args Arguments) interface{} {
 	return goRet
 }
 
-func (v Value) JsCall(args Value) Value {
+func (v Value) toCArgs() (C.JSValue, C.int, *C.JSValueConst) {
+	cArgs := (*C.JSValueConst)(unsafe.Pointer(&v.c))
+	return v.c, 1, cArgs
+}
+
+type CallableArg interface {
+	toCArgs() (C.JSValue, C.int, *C.JSValueConst)
+}
+
+func (v Value) JsCall(args CallableArg) Value {
 	if !v.IsFunction() {
 		panic("only works on function value")
 	}
 
 	ctx := v.ctx
 	fn := v.c
-	cArgs := (*C.JSValueConst)(unsafe.Pointer(&args.c))
-	ret := C.JS_Call(ctx.c, fn, args.c, C.int(1), cArgs)
+	a0, a1, a2 := args.toCArgs()
+	ret := C.JS_Call(ctx.c, fn, a0, a1, a2)
 	return ctx.Value(ret)
 }
 

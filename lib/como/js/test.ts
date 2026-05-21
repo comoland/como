@@ -88,7 +88,7 @@ type ITest = {
     startTime: number;
 };
 
-let suites: Array<{ name: string; tests: ITest[] }> = [];
+export let suites: Array<{ name: string; tests: ITest[] }> = [];
 
 const write = (str: string) => {
     process.stdout.write(str);
