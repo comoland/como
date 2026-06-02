@@ -28,7 +28,6 @@ export function bench() {
     };
 }
 
-
 export const promiso = () => {
     let resolve: (value: void | PromiseLike<void>) => void = () => {};
     let reject: (value: void | PromiseLike<void>) => void = () => {};
