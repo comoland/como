@@ -2,6 +2,9 @@ package como
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 
 	dbSQL "database/sql"
@@ -10,6 +13,32 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/mattn/go-sqlite3"
 )
+
+func ensureSQLiteDirectory(dsn string) error {
+	if strings.Contains(dsn, ":memory:") {
+		return nil
+	}
+
+	filePath := dsn
+	if idx := strings.Index(filePath, "?"); idx >= 0 {
+		filePath = filePath[:idx]
+	}
+
+	if strings.HasPrefix(filePath, "file:") {
+		filePath = strings.TrimPrefix(filePath, "file:")
+	}
+
+	if filePath == "" {
+		return nil
+	}
+
+	dir := filepath.Dir(filePath)
+	if dir == "" || dir == "." || dir == "/" {
+		return nil
+	}
+
+	return os.MkdirAll(dir, 0o755)
+}
 
 func registerSQLite(ctx *js.Context) {
 	mod := ctx.NewModule("como:sqlite.go")
@@ -22,6 +51,12 @@ func registerSQLite(ctx *js.Context) {
 		options, ok := args.Get(1).(string)
 		if !ok {
 			return ctx.Throw("sql arg(1) must be a string")
+		}
+
+		if driver == "sqlite3" {
+			if err := ensureSQLiteDirectory(options); err != nil {
+				return ctx.Throw(err.Error())
+			}
 		}
 
 		db, err := sqlx.Open(driver, options)
