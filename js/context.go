@@ -977,6 +977,44 @@ func (ctx *Context) Await(v Value) Value {
 	return ctx.Value(ret)
 }
 
+// AwaitNested resolves a promise while already executing inside a Channel
+// handler. It processes pending Channel work and JS jobs without deadlocking.
+func (ctx *Context) AwaitNested(v Value) Value {
+	if !v.IsPromise() {
+		return v.Dup()
+	}
+
+	var ret C.JSValue
+	for {
+		state := C.JS_PromiseState(ctx.c, v.c)
+		if state == C.JS_PROMISE_FULFILLED {
+			ret = C.JS_PromiseResult(ctx.c, v.c)
+			break
+		} else if state == C.JS_PROMISE_REJECTED {
+			ret = C.JS_PromiseResult(ctx.c, v.c)
+			break
+		} else if state == C.JS_PROMISE_PENDING {
+			select {
+			case pending := <-ctx.Channel:
+				switch val := pending.(type) {
+				case func():
+					val()
+				case *RPC:
+					ret := val.fn.Call(val.args)
+					val.in <- ret
+				}
+			default:
+				time.Sleep(1 * time.Millisecond)
+				ctx.runPendingJobs()
+			}
+		} else {
+			break
+		}
+	}
+
+	return ctx.Value(ret)
+}
+
 func (ctx *Context) AsyncFunction(v Value) struct {
 	Call func(args any) any
 	Free func()
