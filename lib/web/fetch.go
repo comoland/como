@@ -241,7 +241,7 @@ func registerFetch(ctx *js.Context) {
 			redirected := false
 			client := &http.Client{
 				Transport: http.DefaultTransport,
-				Timeout:   30 * time.Second,
+				Timeout:   3000 * time.Second,
 				Jar:       jar,
 				CheckRedirect: func(req *http.Request, via []*http.Request) error {
 					switch options.Redirect {
