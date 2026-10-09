@@ -7,14 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/comoland/como/js"
+	iohandle "github.com/comoland/como/lib/internal"
 )
 
 // FetchRequestOptions represents the options for a fetch request
@@ -267,8 +268,31 @@ func registerFetch(ctx *js.Context) {
 				return
 			}
 
-			defer res.Body.Close()
-			respBody, bodyReadError := ioutil.ReadAll(res.Body)
+			bodyHandle := ""
+			if res.Body != nil {
+				bodyHandle = iohandle.NewHandle(res.Body, nil, res.Body)
+			}
+
+			var bodyMu sync.Mutex
+			bodyConsumed := false
+			consumeBody := func() ([]byte, error) {
+				bodyMu.Lock()
+				defer bodyMu.Unlock()
+				if bodyConsumed {
+					return nil, errors.New("Body has already been used for this Response")
+				}
+				bodyConsumed = true
+				if bodyHandle == "" {
+					return []byte{}, nil
+				}
+				reader, getErr := iohandle.GetReader(bodyHandle)
+				if getErr != nil {
+					return nil, getErr
+				}
+				data, readErr := io.ReadAll(reader)
+				_ = iohandle.ReleaseIOHandle(bodyHandle)
+				return data, readErr
+			}
 
 			headers := make(map[string]interface{})
 			for k, v := range res.Header {
@@ -284,11 +308,13 @@ func registerFetch(ctx *js.Context) {
 				"url":        res.Request.URL.String(),
 				"redirected": redirected,
 				"bodyUsed":   false,
+				"bodyHandle": bodyHandle,
 			}
 
 			// Add body methods
 			response["arrayBuffer"] = func(args js.Arguments) interface{} {
 				return ctx.Async(func(async js.Promise) {
+					respBody, bodyReadError := consumeBody()
 					if bodyReadError != nil {
 						async.Reject(bodyReadError.Error())
 						return
@@ -300,6 +326,7 @@ func registerFetch(ctx *js.Context) {
 
 			response["blob"] = func(args js.Arguments) interface{} {
 				return ctx.Async(func(async js.Promise) {
+					respBody, bodyReadError := consumeBody()
 					if bodyReadError != nil {
 						async.Reject(bodyReadError.Error())
 						return
@@ -317,6 +344,7 @@ func registerFetch(ctx *js.Context) {
 
 			response["formData"] = func(args js.Arguments) interface{} {
 				return ctx.Async(func(async js.Promise) {
+					respBody, bodyReadError := consumeBody()
 					if bodyReadError != nil {
 						async.Reject(bodyReadError.Error())
 						return
@@ -352,6 +380,7 @@ func registerFetch(ctx *js.Context) {
 
 			response["json"] = func(args js.Arguments) interface{} {
 				return ctx.Async(func(async js.Promise) {
+					respBody, bodyReadError := consumeBody()
 					if bodyReadError != nil {
 						async.Reject(bodyReadError.Error())
 						return
@@ -367,16 +396,12 @@ func registerFetch(ctx *js.Context) {
 					}
 
 					async.Resolve(result)
-
-					// async.Resolve(func() interface{} {
-					// 	val := ctx.ParseJSON(string(respBody))
-					// 	return val
-					// })
 				})
 			}
 
 			response["text"] = func(args js.Arguments) interface{} {
 				return ctx.Async(func(async js.Promise) {
+					respBody, bodyReadError := consumeBody()
 					if bodyReadError != nil {
 						async.Reject(bodyReadError.Error())
 						return

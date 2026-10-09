@@ -7,7 +7,8 @@ describe('fetch basics', async ({ test }) => {
         const m = enc.encode('abcd'.repeat(10000));
         const view = m.subarray(1, 5);
         // Create a test server
-        const server = server2.http(':8080', ({ req, res }) => {
+        const port = 18000 + Math.floor(Math.random() * 10000);
+        const server = server2.http(`:${port}`, ({ req, res }) => {
             switch (req.path) {
                 case '/buffer':
                     res.body(view);
@@ -63,14 +64,21 @@ describe('fetch basics', async ({ test }) => {
                         res.body('timeout response');
                     }, 1000);
                     break;
+                case '/stream':
+                    res.header('Content-Type', 'text/plain');
+                    res.write('hello ');
+                    setTimeout(() => {
+                        res.write('world');
+                        res.end();
+                    }, 50);
+                    break;
                 default:
                     res.status(404);
                     res.end();
             }
         });
 
-        const port = 8080;
-        const baseUrl = `http://localhost:${port}`;
+        const baseUrl = `http://127.0.0.1:${port}`;
 
         try {
             // Test GET request
@@ -146,6 +154,16 @@ describe('fetch basics', async ({ test }) => {
             assert.ok(formResult.includesTextField);
             assert.ok(formResult.includesFileField);
             assert.ok(formResult.includesFileType);
+            // Streaming body: chunks arrive before the response finishes
+            const streamResponse = await fetch(`${baseUrl}/stream`, { method: 'GET' });
+            assert.ok(streamResponse.body, 'response.body should be a ReadableStream');
+            const streamReader = streamResponse.body.getReader();
+            const streamDecoder = new TextDecoder();
+            let streamed = '';
+            for (let chunk = await streamReader.read(); !chunk.done; chunk = await streamReader.read()) {
+                streamed += streamDecoder.decode(chunk.value, { stream: true });
+            }
+            assert.equal(streamed, 'hello world');
         } catch (e) {
             throw e;
         } finally {
