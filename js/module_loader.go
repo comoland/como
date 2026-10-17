@@ -44,6 +44,7 @@ type ModuleLoader struct {
 
 	sourceMaps  map[string][]byte
 	bundleCache map[string]string
+	moduleDefs  map[string]*C.JSModuleDef
 
 	mu sync.RWMutex
 }
@@ -55,7 +56,102 @@ func newModuleLoader(ctx *Context) *ModuleLoader {
 		cache:       make(map[string]string),
 		sourceMaps:  make(map[string][]byte),
 		bundleCache: make(map[string]string),
+		moduleDefs:  make(map[string]*C.JSModuleDef),
 	}
+}
+
+func (ml *ModuleLoader) setModuleDef(filename string, m *C.JSModuleDef) {
+	ml.mu.Lock()
+	defer ml.mu.Unlock()
+	ml.moduleDefs[filename] = m
+}
+
+func (ml *ModuleLoader) getModuleDef(filename string) (*C.JSModuleDef, bool) {
+	ml.mu.RLock()
+	defer ml.mu.RUnlock()
+	m, ok := ml.moduleDefs[filename]
+	return m, ok
+}
+
+// SetModuleExportValue replaces the value bound to a module export on an
+// already-instantiated module. It writes through the module's live binding, so
+// every importer observes the new value. The module is looked up by its
+// normalized filename (the same key the loader used).
+//
+// Ownership of value is always consumed: JS_SetModuleExport takes ownership on
+// both its success and failure paths, and the value is freed here when the
+// module cannot be found. Callers must not free value afterwards.
+func (ctx *Context) SetModuleExportValue(filename, name string, value Value) bool {
+	m, ok := ctx.ModuleLoader.getModuleDef(filename)
+	if !ok {
+		// Native (.go) modules are pre-registered C modules and never hit the
+		// file loader, so fall back to the context module registry.
+		ctx.Lock()
+		if mod, exists := ctx.modules[filename]; exists {
+			m = mod.m
+			ok = true
+		}
+		ctx.Unlock()
+	}
+	if !ok {
+		value.Free()
+		return false
+	}
+
+	cname := C.CString(name)
+	defer C.free(unsafe.Pointer(cname))
+
+	return C.JS_SetModuleExport(ctx.c, m, cname, value.c) == 0
+}
+
+func (ml *ModuleLoader) forEachFileDef(fn func(filename string, m *C.JSModuleDef)) {
+	ml.mu.RLock()
+	defer ml.mu.RUnlock()
+	for filename, m := range ml.moduleDefs {
+		fn(filename, m)
+	}
+}
+
+// ReplaceModuleExport sets `name` on the module identified by its normalized
+// filename and returns how many modules were updated. value is borrowed: a
+// duplicate is made for each target and consumed by JS_SetModuleExport.
+//
+// If the named module does not declare `name` as a local export — the common
+// case for barrel modules that re-export through `export * from './x'` or
+// `export { x } from './y'` — QuickJS cannot rewrite the export on the barrel
+// directly. The value is then applied to every loaded file module that declares
+// the name locally, which is the module whose live binding the barrel namespace
+// actually reads. Returns 0 when no module declares the name.
+func (ctx *Context) ReplaceModuleExport(filename, name string, value Value) int {
+	cname := C.CString(name)
+	defer C.free(unsafe.Pointer(cname))
+
+	updated := 0
+
+	if m, ok := ctx.ModuleLoader.getModuleDef(filename); ok {
+		if C.JS_SetModuleExport(ctx.c, m, cname, value.Dup().c) == 0 {
+			updated++
+		}
+	} else {
+		// Native (.go) modules are pre-registered C modules and never hit the
+		// file loader, so fall back to the context module registry.
+		ctx.Lock()
+		mod, exists := ctx.modules[filename]
+		ctx.Unlock()
+		if exists && C.JS_SetModuleExport(ctx.c, mod.m, cname, value.Dup().c) == 0 {
+			updated++
+		}
+	}
+
+	if updated == 0 {
+		ctx.ModuleLoader.forEachFileDef(func(_ string, m *C.JSModuleDef) {
+			if C.JS_SetModuleExport(ctx.c, m, cname, value.Dup().c) == 0 {
+				updated++
+			}
+		})
+	}
+
+	return updated
 }
 
 func (ml *ModuleLoader) registerAlias(name, alias string) {
@@ -168,6 +264,7 @@ func moduleLoader(c *C.JSContext, module_name *C.char, opque unsafe.Pointer) *C.
 		ctx.Throw(err.Error())
 		return nil
 	}
+	ctx.ModuleLoader.setModuleDef(filename, m)
 	return m
 }
 

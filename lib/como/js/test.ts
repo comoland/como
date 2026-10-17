@@ -1,8 +1,9 @@
 import assert from 'como:assert';
 import colors from 'como:colors';
 import expect from 'como:expect';
+import mock from 'como:mock';
 
-export { assert, expect };
+export { assert, expect, mock };
 export function timeThis() {
     const start = Date.now();
 
@@ -69,6 +70,30 @@ export const test = (name: string, fn: TestFunction, options?: { timeout?: numbe
 test.only = test;
 test.skip = test;
 
+type Hook = () => Promise<any> | any;
+type HookSet = { beforeAll: Hook[]; afterAll: Hook[]; beforeEach: Hook[]; afterEach: Hook[] };
+
+const createHookSet = (): HookSet => ({ beforeAll: [], afterAll: [], beforeEach: [], afterEach: [] });
+
+const rootHooks = createHookSet();
+const rootState = { beforeAllDone: false };
+let currentHooks: HookSet | null = null;
+
+const addHook = (kind: keyof HookSet) => (hook: Hook) => {
+    (currentHooks ?? rootHooks)[kind].push(hook);
+};
+
+export const beforeAll = addHook('beforeAll');
+export const afterAll = addHook('afterAll');
+export const beforeEach = addHook('beforeEach');
+export const afterEach = addHook('afterEach');
+
+const runHooks = async (hooks: HookSet, kind: keyof HookSet) => {
+    for (const hook of hooks[kind]) {
+        await hook();
+    }
+};
+
 const clearLastLine = (num = 1) => {
     process.stdout.write(`\x1b[${num}A`); // Move cursor up one line
     process.stdout.write('\x1b[2K'); // Clear the entire line
@@ -87,7 +112,7 @@ type ITest = {
     startTime: number;
 };
 
-export let suites: Array<{ name: string; tests: ITest[] }> = [];
+export let suites: Array<{ name: string; tests: ITest[]; hooks?: HookSet; afterAllRun?: boolean }> = [];
 
 const write = (str: string) => {
     process.stdout.write(str);
@@ -221,7 +246,7 @@ export function run(parallel = GLOBAL_PARALL_TESTS) {
         }, 250);
     };
 
-    const handleTestRun = (test: ITest, error?: Error) => {
+    const handleTestRun = async (test: ITest, error?: Error) => {
         if (error) {
             test.error = error;
             test.status = 'error';
@@ -230,6 +255,30 @@ export function run(parallel = GLOBAL_PARALL_TESTS) {
         }
 
         test.duration = Date.now() - test.startTime;
+
+        // Run afterAll hooks for suites whose tests have all settled
+        for (const suite of suites) {
+            if (suite.afterAllRun || suite.tests.length === 0) {
+                continue;
+            }
+
+            const active = suite.tests.filter(t => t.status === 'pending' || t.status === 'running');
+            if (active.length > 0) {
+                continue;
+            }
+
+            suite.afterAllRun = true;
+            try {
+                if (suite.hooks) {
+                    await runHooks(suite.hooks, 'afterAll');
+                }
+            } catch (hookError) {
+                if (!test.error) {
+                    test.error = hookError as Error;
+                    test.status = 'error';
+                }
+            }
+        }
 
         // Recalculate after this test finishes
         const allTests = suites.map(suite => suite.tests).flat();
@@ -248,6 +297,11 @@ export function run(parallel = GLOBAL_PARALL_TESTS) {
         } else if (stillRunning.length === 0) {
             // All tests done
             allTestsFinished = true;
+            try {
+                await runHooks(rootHooks, 'afterAll');
+            } catch (hookError) {
+                console.log(hookError);
+            }
             printFinalSummary();
         }
     };
@@ -284,14 +338,14 @@ export function run(parallel = GLOBAL_PARALL_TESTS) {
                 .catch((err: any) => {
                     error = err;
                 })
-                .finally(() => {
+                .finally(async () => {
                     const previousRunning = currentRunningTests.length;
                     currentRunningTests = currentRunningTests.filter(t => t !== test);
                     if (previousRunning - currentRunningTests.length === 1) {
                         clearLastLine();
                     }
 
-                    handleTestRun(test, error);
+                    await handleTestRun(test, error);
                 });
         }
     }
@@ -301,11 +355,23 @@ export function run(parallel = GLOBAL_PARALL_TESTS) {
 
 export async function describe(
     name: string,
-    fn: (ctx: { test: typeof test; assert: typeof assert; expect: typeof expect }) => Promise<void>
+    fn: (ctx: {
+        test: typeof test;
+        assert: typeof assert;
+        expect: typeof expect;
+        mock: typeof mock;
+        beforeEach: typeof beforeEach;
+        afterEach: typeof afterEach;
+        beforeAll: typeof beforeAll;
+        afterAll: typeof afterAll;
+    }) => Promise<void>
 ) {
     let suiteName = name;
     let _id = 0;
     const tests: any[] = [];
+    const suiteHooks = createHookSet();
+    const suiteState = { beforeAllDone: false };
+
     const test = function (this: any, name: string, testFn: TestFunction, options?: { timeout?: number }) {
         const binds = this || {};
         const fnCopy = testFn;
@@ -332,14 +398,42 @@ export async function describe(
                     reject(new Error('timedout'));
                 }, options?.timeout ?? 5000);
 
+                let error: any = null;
                 try {
-                    await fnCopy(proxiedObject);
-                    await promise;
-                    resolve(null);
+                    if (!rootState.beforeAllDone) {
+                        rootState.beforeAllDone = true;
+                        await runHooks(rootHooks, 'beforeAll');
+                    }
+                    if (!suiteState.beforeAllDone) {
+                        suiteState.beforeAllDone = true;
+                        await runHooks(suiteHooks, 'beforeAll');
+                    }
+                    await runHooks(rootHooks, 'beforeEach');
+                    await runHooks(suiteHooks, 'beforeEach');
+                    await mock.runInScope(async () => {
+                        await fnCopy(proxiedObject);
+                        await promise;
+                    });
                 } catch (e) {
-                    reject(e);
-                } finally {
-                    clearTimeout(t);
+                    error = e;
+                }
+
+                try {
+                    await runHooks(suiteHooks, 'afterEach');
+                    await runHooks(rootHooks, 'afterEach');
+                } catch (hookError) {
+                    if (!error) error = hookError;
+                }
+
+                // Auto-restore module mocks. With runInScope, we only need to
+                // restore the scope; we still call restoreAll to be defensive.
+                mock.restoreAll();
+                clearTimeout(t);
+
+                if (error) {
+                    reject(error);
+                } else {
+                    resolve(null);
                 }
             });
         };
@@ -350,10 +444,18 @@ export async function describe(
     test.only = test.bind({ only: true });
     test.skip = test.bind({ status: 'skipped' });
 
-    await fn({ test, assert, expect });
+    const previousHooks = currentHooks;
+    currentHooks = suiteHooks;
+    try {
+        await fn({ test, assert, expect, mock, beforeEach, afterEach, beforeAll, afterAll });
+    } finally {
+        currentHooks = previousHooks;
+    }
+
     suites.push({
         name,
-        tests
+        tests,
+        hooks: suiteHooks
     });
 
     process.nextTick(run);

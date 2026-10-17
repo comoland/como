@@ -20,7 +20,9 @@
     "rootDir": ".",
     "paths": {
       "como:sqlite": ["./lib/como/types/sqlite.d.ts"],
-      "como:test": ["./lib/como/js/test.ts"]
+      "como:test": ["./lib/como/js/test.ts"],
+      "como:mock": ["./lib/como/js/mock.ts"],
+      "como:mock.go": ["./lib/como/types/mock-native.d.ts"]
     }
   },
   "exclude": [

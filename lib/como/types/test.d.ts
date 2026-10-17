@@ -1,7 +1,11 @@
 declare module 'como:test' {
     import { default as assert } from 'como:assert';
     import { default as expect } from 'como:expect';
-    export { assert, expect };
+    import { default as mock } from 'como:mock';
+    export { assert, expect, mock };
+
+    export type { MockFunction, ModuleMockHandle, ModuleOverrides } from 'como:mock';
+
     export function timeThis(): {
         end: () => number;
         get: () => number;
@@ -9,59 +13,52 @@ declare module 'como:test' {
 
     export function bench(): () => void;
 
-    export type BenchResult = {
-        name: string;
-        iterations: number;
-        totalMs: number;
-        avgMs: number;
-        minMs: number;
-        maxMs: number;
-        opsPerSec: number;
+    export function promiso(): {
+        promise: Promise<void>;
+        resolve: (value?: void | PromiseLike<void>) => void;
+        reject: (reason?: any) => void;
     };
-
-    export type StressResult = {
-        name: string;
-        iterations: number;
-        durationMs: number;
-        errors: number;
-        opsPerSec: number;
-        avgMs: number;
-    };
-
-    export type BenchOptions = {
-        iterations?: number;
-        warmup?: number;
-    };
-
-    export type StressOptions = {
-        durationMs?: number;
-        iterations?: number;
-        concurrency?: number;
-        progressEvery?: number;
-    };
-
-    export function benchSync(name: string, fn: () => void, options?: BenchOptions): BenchResult;
-    export function benchAsync(name: string, fn: () => Promise<void> | void, options?: BenchOptions): Promise<BenchResult>;
-    export function timeThese(
-        cases: Record<string, () => void | Promise<void>>,
-        options?: BenchOptions & { title?: string }
-    ): Promise<BenchResult[]>;
-    export function stress(
-        name: string,
-        fn: () => void | Promise<void>,
-        options?: StressOptions
-    ): Promise<StressResult>;
-    export function printBenchTable(results: BenchResult[]): void;
-    export function printStressResult(result: StressResult): void;
-    export function benchmarkSuite(title: string, fn: () => void | Promise<void>): Promise<void>;
 
     export function sleep(ms: number): Promise<void>;
     export function awaitFor(condition: () => boolean): Promise<void>;
+
+    export type Hook = () => Promise<any> | any;
+
+    export function beforeEach(hook: Hook): void;
+    export function afterEach(hook: Hook): void;
+    export function beforeAll(hook: Hook): void;
+    export function afterAll(hook: Hook): void;
+
     export function describe(
         name: string,
-        fn: (ctx: { test: typeof test; assert: typeof assert; expect: typeof expect }) => Promise<void>
+        fn: (ctx: {
+            test: typeof test;
+            assert: typeof assert;
+            expect: typeof expect;
+            mock: typeof mock;
+            beforeEach: typeof beforeEach;
+            afterEach: typeof afterEach;
+            beforeAll: typeof beforeAll;
+            afterAll: typeof afterAll;
+        }) => Promise<void>
     ): Promise<void>;
+
     export function run(parallel?: number): void;
+
+    export type ITest = {
+        name: string;
+        id: number;
+        status: 'pending' | 'running' | 'done' | 'error' | 'skipped';
+        duration: number;
+        error?: Error;
+        only?: boolean;
+        suiteName?: string;
+        reported?: boolean;
+        fn: (...args: any[]) => Promise<any>;
+        startTime: number;
+    };
+
+    export const suites: Array<{ name: string; tests: ITest[] }>;
 
     export const test: typeof testFn & {
         only: typeof testFn;
@@ -69,8 +66,9 @@ declare module 'como:test' {
     };
 
     type TestFunction = (ctx: {
-        expect:  typeof expect;
+        expect: typeof expect;
         assert: typeof assert;
+        mock: typeof mock;
         done: () => void;
     }) => Promise<any> | any;
 

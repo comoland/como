@@ -142,4 +142,5 @@ func Register(ctx *js.Context) {
 
 	registerBuild(ctx)
 	registerSQLite(ctx)
+	registerMock(ctx)
 }
