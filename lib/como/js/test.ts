@@ -425,9 +425,10 @@ export async function describe(
                     if (!error) error = hookError;
                 }
 
-                // Auto-restore module mocks. With runInScope, we only need to
-                // restore the scope; we still call restoreAll to be defensive.
-                mock.restoreAll();
+                // Mocks a test registered are restored with its scope by runInScope. Nothing
+                // global is unwound here on purpose: a blanket restoreAll would also undo the
+                // mocks a suite installed for the whole run (a tests/setup.ts), and the mocks of
+                // tests that are still running alongside this one.
                 clearTimeout(t);
 
                 if (error) {

@@ -1,19 +1,9 @@
-import { describe, test, expect, assert, mock, sleep } from 'como:test';
+import { describe, expect, assert, mock } from 'como:test';
 import path from 'node:path';
 import { sumTwo, greet } from './fixtures/mock/calc.js';
 import { shout } from './fixtures/mock/strings-user.js';
 
 const mathPath = path.resolve(import.meta.dirname, 'fixtures', 'mock', 'math.js');
-
-const awaitForValue = async (condition: () => boolean, timeout = 3000) => {
-    const start = Date.now();
-    while (!condition()) {
-        if (Date.now() - start > timeout) {
-            throw new Error('awaitForValue timed out');
-        }
-        await sleep(10);
-    }
-};
 
 describe('mock.fn', async ({ test }) => {
     test('tracks calls and results', () => {
@@ -87,11 +77,8 @@ describe('mock matchers', async ({ test }) => {
 });
 
 describe('mock.module', async ({ test }) => {
-    let released: () => void = () => {};
-    const gate = new Promise<void>(resolve => {
-        released = resolve;
-    });
-
+    // One test, not three: a module mock is process-global, so tests that mock the same module
+    // cannot run alongside each other. Each one restores what it installs instead.
     test('replaces exports seen by importers, spies, and restores', async () => {
         assert.equal(sumTwo(2, 3), 5);
         assert.equal(greet(), 'hello');
@@ -119,15 +106,18 @@ describe('mock.module', async ({ test }) => {
         assert.equal((await import(mathPath)).label, 'real');
         assert.equal(sumTwo(2, 3), 5);
 
-        await mock.module(mathPath, { add: mock.fn(() => 100) });
+        // What a tests/setup.ts installs: the runner never unwinds it, so it stays in place until
+        // the suite restores it, and a bulk restoreAll() brings every one of them back.
+        const suiteHandle = await mock.module(mathPath, { add: mock.fn(() => 100) });
         assert.equal(sumTwo(1, 1), 100);
-        released();
-    });
 
-    test('auto-restores module mocks after each test', async () => {
-        await gate;
-        await awaitForValue(() => sumTwo(1, 1) === 2);
+        suiteHandle.restore();
         assert.equal(sumTwo(1, 1), 2);
+
+        await mock.module(mathPath, { label: 'x' });
+        assert.equal((await import(mathPath)).label, 'x');
+        mock.restoreAll();
+        assert.equal((await import(mathPath)).label, 'real');
     });
 
     test('mocks a star re-exported name through a barrel (relative specifier)', async () => {

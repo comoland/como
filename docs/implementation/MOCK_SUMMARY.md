@@ -7,8 +7,8 @@ runner. The mock module can:
 
 - create call-tracking spy functions (`mock.fn`)
 - replace/spy on exports of any imported module, visible to all importers (`mock.module`)
-- restore originals manually (`handle.restore()`, `mock.restoreAll()`) or
-  automatically after each test
+- restore originals manually (`handle.restore()`, `mock.restoreAll()`), or
+  automatically at the end of the test that registered them
 
 It is exposed both as its own module (`como:mock`) and re-exported from
 `como:test`.
@@ -26,7 +26,8 @@ It is exposed both as its own module (`como:mock`) and re-exported from
 
 ### Modified
 - `lib/como/js/test.ts` — re-export `mock`; add `beforeAll`/`afterAll`/
-  `beforeEach`/`afterEach`; auto `mock.restoreAll()` after every test.
+  `beforeEach`/`afterEach`; restore the mocks a test registered once that test
+  finishes, and nothing else (see [Restoration scope](#restoration-scope)).
 - `lib/como/js/expect.js` — add `toHaveBeenCalled`, `toHaveBeenCalledTimes`,
   `toHaveBeenCalledWith` (with `.not` support).
 - `js/module_loader.go` — track loaded `JSModuleDef`s by filename; add
@@ -99,8 +100,36 @@ describe('s', ({ test, beforeEach }) => {
 ```
 
 Execution order: root `beforeAll` → suite `beforeAll` → root `beforeEach` →
-suite `beforeEach` → test → suite `afterEach` → root `afterEach` →
-`mock.restoreAll()`.
+suite `beforeEach` → test → suite `afterEach` → root `afterEach` → the scope
+that test registered (see below).
+
+## Restoration scope
+
+A test's mocks are restored when that test finishes: the runner runs each test
+body in a scope and unwinds what was registered inside it. Nothing else is
+unwound, deliberately. A blanket `mock.restoreAll()` after every test also
+undid
+
+- the mocks a suite installed for the whole run — a `tests/setup.ts` that
+  redirects the database, the clock or the file system — and
+- the mocks of tests still running alongside it, when
+  `TEST_PARALLEL > 1`.
+
+So a mock that is meant to outlive one test belongs to the suite, and the suite
+restores it:
+
+```ts
+// tests/setup.ts — installed once, in effect for every test in the run
+const handle = await mock.module('some/module', { overrides })
+// ...
+afterAll(() => handle.restore())   // or mock.restoreAll()
+```
+
+A module mock is process-global, so two tests cannot mock the same module while
+running at the same time: whichever restores it first wins, and the other sees
+the original back. Keep module-mocking tests in one test, or in a file that runs
+alone. Mocks that are not module-wide — `mock.fn()` and plain spies — have no
+such constraint.
 
 ## Tests
 
