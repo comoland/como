@@ -14,8 +14,15 @@ import (
 	"github.com/mattn/go-sqlite3"
 )
 
+// isMemoryDSN reports whether the database lives in memory. `:memory:` is private to a single
+// connection; `file:name?mode=memory&cache=shared` is the shared form, and neither has a directory.
+func isMemoryDSN(dsn string) bool {
+	return strings.Contains(dsn, ":memory:") ||
+		(strings.HasPrefix(dsn, "file:") && strings.Contains(dsn, "mode=memory"))
+}
+
 func ensureSQLiteDirectory(dsn string) error {
-	if strings.Contains(dsn, ":memory:") {
+	if isMemoryDSN(dsn) {
 		return nil
 	}
 
