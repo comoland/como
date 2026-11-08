@@ -85,7 +85,12 @@ func registerSQLite(ctx *js.Context) {
 		})
 
 		obj.Set("begin", func(args js.Arguments) interface{} {
-			tx, _ := db.Beginx()
+			tx, err := db.Beginx()
+			if err != nil {
+				// A transaction that could not be opened must not be handed out: every method on
+				// it would run against a nil transaction and take the process down with it.
+				return ctx.Throw(err.Error())
+			}
 
 			transaction := ctx.Object()
 
