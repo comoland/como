@@ -12,6 +12,7 @@ import "C"
 
 import (
 	"embed"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -488,6 +489,15 @@ func (ctx *Context) loadExternalModule(filename string) (*moduleLoadResult, erro
 		return &moduleLoadResult{code: code, isEmbed: false}, nil
 	}
 
+	// If the resolved path is a directory, resolve its package.json entry point.
+	if info, err := os.Stat(filename); err == nil && info.IsDir() {
+		entry, err := resolvePackageEntry(filename)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read module %s: %w", filename, err)
+		}
+		return ctx.loadExternalModule(entry)
+	}
+
 	var code []byte
 	var err error
 
@@ -509,6 +519,107 @@ func (ctx *Context) loadExternalModule(filename string) (*moduleLoadResult, erro
 	}
 
 	return &moduleLoadResult{code: string(code), isEmbed: false}, nil
+}
+
+// packageJsonEntry is a minimal package.json for entry-point resolution.
+type packageJsonEntry struct {
+	Main  string                 `json:"main"`
+	Module string                `json:"module"`
+	Exports interface{}          `json:"exports"`
+	Type  string                `json:"type"`
+}
+
+// resolvePackageEntry reads package.json from a directory and resolves the
+// entry point file using exports (modern), module, or main fields.
+func resolvePackageEntry(dir string) (string, error) {
+	pkgPath := filepath.Join(dir, "package.json")
+	data, err := os.ReadFile(pkgPath)
+	if err != nil {
+		return "", err
+	}
+
+	var pkg packageJsonEntry
+	if err := json.Unmarshal(data, &pkg); err != nil {
+		return "", err
+	}
+
+	// Prefer the modern "exports" field.
+	if pkg.Exports != nil {
+		if resolved := resolveExportTarget(pkg.Exports, ".", dir); resolved != "" {
+			return resolved, nil
+		}
+	}
+
+	// Fall back to "module" (ESM), then "main" (CJS).
+	if pkg.Module != "" {
+		candidate := filepath.Join(dir, pkg.Module)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate, nil
+		}
+	}
+
+	if pkg.Main != "" {
+		candidate := filepath.Join(dir, pkg.Main)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate, nil
+		}
+	}
+
+	// Last resort: index files.
+	for _, name := range []string{"index.mjs", "index.js", "index.cjs"} {
+		candidate := filepath.Join(dir, name)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate, nil
+		}
+	}
+
+	return "", fmt.Errorf("no entry point found in %s", pkgPath)
+}
+
+// resolveExportTarget resolves a subpath against the "exports" field of package.json.
+func resolveExportTarget(exports interface{}, subpath, dir string) string {
+	switch exp := exports.(type) {
+	case string:
+		candidate := filepath.Join(dir, exp)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+		return ""
+	case map[string]interface{}:
+		if hasSubpathKeys(exp) {
+			if subpath == "." {
+				if rootExp, ok := exp["."]; ok {
+					if resolved := resolveExportTarget(rootExp, subpath, dir); resolved != "" {
+						return resolved
+					}
+				}
+			}
+			if target, ok := exp[subpath]; ok {
+				return resolveExportTarget(target, subpath, dir)
+			}
+			return ""
+		}
+		preferred := []string{"import", "default", "module", "require", "node"}
+		for _, cond := range preferred {
+			if target, ok := exp[cond]; ok {
+				if resolved := resolveExportTarget(target, subpath, dir); resolved != "" {
+					return resolved
+				}
+			}
+		}
+		for _, target := range exp {
+			if resolved := resolveExportTarget(target, subpath, dir); resolved != "" {
+				return resolved
+			}
+		}
+	case []interface{}:
+		for _, item := range exp {
+			if resolved := resolveExportTarget(item, subpath, dir); resolved != "" {
+				return resolved
+			}
+		}
+	}
+	return ""
 }
 
 func (ctx *Context) bundleWithEsbuild(filename string) (string, error) {
