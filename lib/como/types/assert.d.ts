@@ -5,6 +5,7 @@ declare module 'como:assert' {
     export function ok(actual: any, msg?: Message): asserts actual;
     export function is(actual: any, expects: any, msg?: Message): void;
     export function equal(actual: any, expects: any, msg?: Message): void;
+    export function deepEqual(actual: any, expects: any, msg?: Message): void;
     export function type(actual: any, expects: Types, msg?: Message): void;
     export function instance(actual: any, expects: any, msg?: Message): void;
     export function snapshot(actual: string, expects: string, msg?: Message): void;
@@ -21,6 +22,7 @@ declare module 'como:assert' {
     export namespace not {
         function ok(actual: any, msg?: Message): void;
         function equal(actual: any, expects: any, msg?: Message): void;
+        function deepEqual(actual: any, expects: any, msg?: Message): void;
         function type(actual: any, expects: Types, msg?: Message): void;
         function instance(actual: any, expects: any, msg?: Message): void;
         function snapshot(actual: string, expects: string, msg?: Message): void;
