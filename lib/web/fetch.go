@@ -220,6 +220,13 @@ func registerFetch(ctx *js.Context) {
 			req.Header.Set("Connection", "close")
 		}
 
+		// A `Connection: close` header on its own only tells the server. net/http still
+		// puts the connection back in the shared idle pool, and the next request goes
+		// out on a socket the server has already closed — which some servers answer
+		// with a bare 400. Setting Request.Close makes the transport agree with the
+		// header it is sending.
+		req.Close = strings.EqualFold(req.Header.Get("Connection"), "close")
+
 		// Set referrer
 		if options.Referrer != "" {
 			req.Header.Set("Referer", options.Referrer)
