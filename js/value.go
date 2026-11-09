@@ -429,13 +429,34 @@ func (v Value) Error() error {
 	return &Error{Cause: cause, Stack: stack.String()}
 }
 
-func (v Value) IsPromise() bool {
+func (v Value) promiseState() C.int {
+	if !v.IsObject() {
+		return -1
+	}
 	state := C.JS_PromiseState(v.ctx.c, v.c)
-	pending := C.GetPromisePending()
-	fulfilled := C.GetPromiseFulfilled()
-	rejected := C.GetPromiseRejected()
+	return C.int(state)
+}
 
-	return C.int(state) == pending || C.int(state) == fulfilled || C.int(state) == rejected
+func (v Value) IsPromise() bool {
+	state := v.promiseState()
+	return state == C.int(C.GetPromisePending()) ||
+		state == C.int(C.GetPromiseFulfilled()) ||
+		state == C.int(C.GetPromiseRejected())
+}
+
+func (v Value) IsPromiseFulfilled() bool {
+	return v.promiseState() == C.int(C.GetPromiseFulfilled())
+}
+
+func (v Value) IsPromiseRejected() bool {
+	return v.promiseState() == C.int(C.GetPromiseRejected())
+}
+
+func (v Value) PromiseResult() Value {
+	if !v.IsPromise() {
+		return v.ctx.Undefined()
+	}
+	return v.ctx.Value(C.JS_PromiseResult(v.ctx.c, v.c))
 }
 
 func (v Value) IsNumber() bool        { return C.JS_IsNumber(v.c) == 1 }
