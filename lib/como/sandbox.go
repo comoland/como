@@ -1,11 +1,15 @@
 package como
 
 import (
+	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/comoland/como/js"
 	// "github.com/comoland/como/runtime"
 )
+
+var mx sync.Mutex
 
 func registerSandbox(ctx *js.Context) {
 	mod := ctx.NewModule("como:sandbox.go")
@@ -15,6 +19,8 @@ func registerSandbox(ctx *js.Context) {
 		if !ok || len(code) == 0 {
 			return ctx.Throw("code must be a non-empty string")
 		}
+
+		// cb := ctx.Writer(args.GetValue(1))
 
 		memoryLimit := int64(5 * 1024 * 1024)
 
@@ -26,15 +32,27 @@ func registerSandbox(ctx *js.Context) {
 		}
 
 		async := ctx.Async(func(async js.Promise) {
+			runtime.LockOSThread()
+
 			rt := js.NewRuntime()
 			rt.SetMemoryLimit(memoryLimit)
 			rt.SetMaxStackSize(256 * 1024)
+			rt.SetCanBlock(true)
 			// rt.SetExecutionTimeout(1 * time.Second)
 			sandbox := rt.NewContext()
 
 			var logLines []string
 
 			global := sandbox.GlobalObject()
+
+			global.Set("call", func(args js.Arguments) interface{} {
+				// msg, _ := args.Get(0).(string)
+				return sandbox.Async(func(async js.Promise) {
+					// cb.CallAsync(msg)
+					// fmt.Println("cb.Data()", cb.Data())
+					async.Resolve("zzzzzzzzzzzzzzz")
+				})
+			})
 
 			global.Set("console", map[string]interface{}{
 				"log": func(args js.Arguments) interface{} {
@@ -49,8 +67,7 @@ func registerSandbox(ctx *js.Context) {
 			// Evaluate code using EvalFile
 			v, err := sandbox.EvalModule("<sandbox>", code)
 			if err != nil {
-				async.Reject(err.Error())
-				return
+				panic(err)
 			}
 
 			v.Free()
@@ -69,17 +86,22 @@ func registerSandbox(ctx *js.Context) {
 				success = false
 			}
 
-			async.Resolve(map[string]interface{}{
-				"ok":     success,
-				"result": sandboxResultObj,
-				"stdout": stdout,
-				"error":  sandboxErrorObj,
+			async.Resolve(func() any {
+
+				sandboxResult.Free()
+				sandboxError.Free()
+				global.Free()
+				sandbox.Free()
+				// cb.Close()
+
+				return map[string]interface{}{
+					"ok":     success,
+					"result": sandboxResultObj,
+					"stdout": stdout,
+					"error":  sandboxErrorObj,
+				}
 			})
 
-			sandboxResult.Free()
-			sandboxError.Free()
-			global.Free()
-			sandbox.Free()
 		})
 
 		return async
