@@ -6,6 +6,8 @@ import "C"
 
 import (
 	"sync"
+	"sync/atomic"
+	"unsafe"
 
 	"github.com/mattn/go-pointer"
 )
@@ -173,6 +175,28 @@ func (runtime *JSRunTime) SetRuntimeInfo(info string) {
 // SetStripInfo sets debug stripping flags
 func (runtime *JSRunTime) SetStripInfo(flags int) {
 	C.JS_SetStripInfo(runtime.rt, C.int(flags))
+}
+
+// ArmInterrupt installs a handler that aborts JS execution once flag is non-zero.
+// flag must stay allocated until the runtime is freed. Raise it from any goroutine.
+func (runtime *JSRunTime) ArmInterrupt(flag *int32) {
+	atomic.StoreInt32(flag, 0)
+	C.como_arm_interrupt(runtime.rt, (*C.int)(unsafe.Pointer(flag)))
+}
+
+// RaiseInterrupt asks the interrupt handler to stop the runtime.
+func RaiseInterrupt(flag *int32) {
+	C.como_raise_interrupt((*C.int)(unsafe.Pointer(flag)))
+}
+
+// InterruptRaised reports whether RaiseInterrupt has been called.
+func InterruptRaised(flag *int32) bool {
+	return C.como_interrupt_raised((*C.int)(unsafe.Pointer(flag))) != 0
+}
+
+// DisableModuleLoader rejects import and dynamic import for this runtime.
+func (runtime *JSRunTime) DisableModuleLoader() {
+	C.como_disable_module_loader(runtime.rt)
 }
 
 // SetCanBlock sets whether blocking operations are allowed

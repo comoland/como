@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdatomic.h>
 #include "cutils.h"
 #include "quickjs.h"
 #include "quickjs-libc.h"
@@ -164,6 +165,50 @@ static int como_js_loop(JSContext *ctx)
     }
 
     return err;
+}
+
+static int como_interrupt_handler(JSRuntime *rt, void *opaque)
+{
+    (void)rt;
+    if (!opaque)
+        return 0;
+    return atomic_load((_Atomic int *)opaque);
+}
+
+static void como_arm_interrupt(JSRuntime *rt, int *flag)
+{
+    atomic_store((_Atomic int *)flag, 0);
+    JS_SetInterruptHandler(rt, como_interrupt_handler, flag);
+}
+
+static void como_raise_interrupt(int *flag)
+{
+    atomic_store((_Atomic int *)flag, 1);
+}
+
+static int como_interrupt_raised(int *flag)
+{
+    return atomic_load((_Atomic int *)flag);
+}
+
+static char *como_sandbox_normalize(JSContext *ctx, const char *base, const char *name, void *opaque)
+{
+    (void)base;
+    (void)opaque;
+    return js_strdup(ctx, name);
+}
+
+static JSModuleDef *como_sandbox_loader(JSContext *ctx, const char *name, void *opaque)
+{
+    (void)name;
+    (void)opaque;
+    JS_ThrowReferenceError(ctx, "modules are not available in the sandbox");
+    return NULL;
+}
+
+static void como_disable_module_loader(JSRuntime *rt)
+{
+    JS_SetModuleLoaderFunc(rt, como_sandbox_normalize, como_sandbox_loader, NULL);
 }
 
 static int como_js_loop_once(JSContext *ctx)
