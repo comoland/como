@@ -1319,8 +1319,16 @@ func (w *Writer) CallAsync(arg interface{}) *Error {
 		defer ret.Free()
 		if ret.IsPromise() {
 			vv := ctx.AwaitNested(ret)
-			defer vv.Free()
-			w.ret = vv.ToGo()
+			if ret.IsPromiseRejected() {
+				result := ret.PromiseResult()
+				fmt.Println("promise rejected", result)
+				w.err = &Error{Cause: result.String()}
+				result.Free()
+			} else {
+				w.ret = vv.ToGo()
+			}
+
+			vv.Free()
 		} else if ctx.IsException(ret) {
 			stackErr := ctx.GetStackError()
 			if stackErr != nil {
@@ -1331,16 +1339,6 @@ func (w *Writer) CallAsync(arg interface{}) *Error {
 		} else {
 			w.ret = ret.ToGo()
 		}
-		// if ctx.IsException(ret) {
-		// 	stackErr := ctx.GetStackError()
-		// 	if stackErr != nil {
-		// 		w.err = stackErr
-		// 	} else {
-		// 		w.err = &Error{Cause: "unknow error", Stack: ""}
-		// 	}
-		// } else {
-		// 	w.ret = ret
-		// }
 	}
 
 	wg.Wait()

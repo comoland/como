@@ -43,12 +43,18 @@ func registerSandbox(ctx *js.Context) {
 
 			global := sandbox.GlobalObject()
 
+			var sandboxErrorMsg any
+
 			if cb != nil {
-				global.Set("call", func(args js.Arguments) interface{} {
+				global.Set("__callParent", func(args js.Arguments) interface{} {
 					msg, _ := args.Get(0).(string)
 					return sandbox.Async(func(async js.Promise) {
-						cb.CallAsync(msg)
-						async.Resolve(cb.Data())
+						ret := cb.CallAsync(msg)
+						if ret != nil {
+							async.Reject(ret.Cause)
+						} else {
+							async.Resolve(cb.Data())
+						}
 					})
 				})
 			}
@@ -68,15 +74,16 @@ func registerSandbox(ctx *js.Context) {
 				panic(err)
 			}
 
-			defer v.Free()
 			if v.IsPromise() {
 				vv := sandbox.Await(v)
-				defer vv.Free()
-				if v.IsPromiseRejected() {
-					async.Reject(vv)
-					return
+				if v.IsPromiseRejected() && vv.IsError() {
+					sandboxErrorMsg = vv.Error()
 				}
+
+				vv.Free()
 			}
+
+			v.Free()
 
 			sandbox.Loop()
 			success := true
@@ -84,12 +91,14 @@ func registerSandbox(ctx *js.Context) {
 			stdout := strings.Join(logLines, "\n")
 
 			sandboxError := global.GetValue("__error")
-			sandboxErrorObj := sandboxError.ToGo()
+			if !sandboxError.IsNull() {
+				sandboxErrorMsg = sandboxError.ToGo()
+			}
 
 			sandboxResult := global.GetValue("__result")
 			sandboxResultObj := sandboxResult.ToGo()
 
-			if sandboxErrorObj != nil {
+			if sandboxErrorMsg != nil {
 				success = false
 			}
 
@@ -107,7 +116,7 @@ func registerSandbox(ctx *js.Context) {
 					"ok":     success,
 					"result": sandboxResultObj,
 					"stdout": stdout,
-					"error":  sandboxErrorObj,
+					"error":  sandboxErrorMsg,
 				}
 			})
 		})
