@@ -1298,6 +1298,59 @@ func (w *Writer) Call(arg interface{}) *Error {
 	return nil
 }
 
+func (w *Writer) CallAsync(arg interface{}) *Error {
+	ctx := w.ctx
+	if w.closed == true {
+		return &Error{Cause: "write after close"}
+	}
+
+	if w.err != nil {
+		fmt.Println("called while has error!!!!!!!!!")
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	ctx.Ref()
+	ctx.Channel <- func() {
+		defer ctx.UnRef()
+		defer wg.Done()
+
+		ret := w.cb.JsCall(ctx.GoToJSValue(arg))
+		defer ret.Free()
+		if ret.IsPromise() {
+			vv := ctx.AwaitNested(ret)
+			defer vv.Free()
+			w.ret = vv.ToGo()
+		} else if ctx.IsException(ret) {
+			stackErr := ctx.GetStackError()
+			if stackErr != nil {
+				w.err = stackErr
+			} else {
+				w.err = &Error{Cause: "unknow error", Stack: ""}
+			}
+		} else {
+			w.ret = ret.ToGo()
+		}
+		// if ctx.IsException(ret) {
+		// 	stackErr := ctx.GetStackError()
+		// 	if stackErr != nil {
+		// 		w.err = stackErr
+		// 	} else {
+		// 		w.err = &Error{Cause: "unknow error", Stack: ""}
+		// 	}
+		// } else {
+		// 	w.ret = ret
+		// }
+	}
+
+	wg.Wait()
+	if w.err != nil {
+		return w.err
+	}
+
+	return nil
+}
+
 func (w *Writer) Data() interface{} {
 	return w.ret
 }

@@ -3,13 +3,10 @@ package como
 import (
 	"runtime"
 	"strings"
-	"sync"
 
 	"github.com/comoland/como/js"
 	// "github.com/comoland/como/runtime"
 )
-
-var mx sync.Mutex
 
 func registerSandbox(ctx *js.Context) {
 	mod := ctx.NewModule("como:sandbox.go")
@@ -20,7 +17,7 @@ func registerSandbox(ctx *js.Context) {
 			return ctx.Throw("code must be a non-empty string")
 		}
 
-		// cb := ctx.Writer(args.GetValue(1))
+		cb := ctx.Writer(args.GetValue(1))
 
 		memoryLimit := int64(5 * 1024 * 1024)
 
@@ -38,6 +35,7 @@ func registerSandbox(ctx *js.Context) {
 			rt.SetMemoryLimit(memoryLimit)
 			rt.SetMaxStackSize(256 * 1024)
 			rt.SetCanBlock(true)
+			rt.DisableModuleLoader()
 			// rt.SetExecutionTimeout(1 * time.Second)
 			sandbox := rt.NewContext()
 
@@ -45,14 +43,15 @@ func registerSandbox(ctx *js.Context) {
 
 			global := sandbox.GlobalObject()
 
-			global.Set("call", func(args js.Arguments) interface{} {
-				// msg, _ := args.Get(0).(string)
-				return sandbox.Async(func(async js.Promise) {
-					// cb.CallAsync(msg)
-					// fmt.Println("cb.Data()", cb.Data())
-					async.Resolve("zzzzzzzzzzzzzzz")
+			if cb != nil {
+				global.Set("call", func(args js.Arguments) interface{} {
+					msg, _ := args.Get(0).(string)
+					return sandbox.Async(func(async js.Promise) {
+						cb.CallAsync(msg)
+						async.Resolve(cb.Data())
+					})
 				})
-			})
+			}
 
 			global.Set("console", map[string]interface{}{
 				"log": func(args js.Arguments) interface{} {
@@ -71,10 +70,10 @@ func registerSandbox(ctx *js.Context) {
 			}
 
 			v.Free()
+			sandbox.Loop()
 			success := true
 
 			stdout := strings.Join(logLines, "\n")
-			sandbox.Loop()
 
 			sandboxError := global.GetValue("__error")
 			sandboxErrorObj := sandboxError.ToGo()
@@ -87,12 +86,14 @@ func registerSandbox(ctx *js.Context) {
 			}
 
 			async.Resolve(func() any {
-
 				sandboxResult.Free()
 				sandboxError.Free()
 				global.Free()
 				sandbox.Free()
-				// cb.Close()
+
+				if cb != nil {
+					cb.Close()
+				}
 
 				return map[string]interface{}{
 					"ok":     success,
@@ -101,7 +102,6 @@ func registerSandbox(ctx *js.Context) {
 					"error":  sandboxErrorObj,
 				}
 			})
-
 		})
 
 		return async
