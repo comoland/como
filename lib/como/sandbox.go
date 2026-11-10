@@ -68,7 +68,16 @@ func registerSandbox(ctx *js.Context) {
 				panic(err)
 			}
 
-			v.Free()
+			defer v.Free()
+			if v.IsPromise() {
+				vv := sandbox.Await(v)
+				defer vv.Free()
+				if v.IsPromiseRejected() {
+					async.Reject(vv)
+					return
+				}
+			}
+
 			sandbox.Loop()
 			success := true
 
