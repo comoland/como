@@ -1,19 +1,24 @@
 import { run } from 'como:sandbox';
 
+setInterval(() => {
+  console.log("interval");
+}, 100);
 
-const retults =  await run(async () => {
-const r = {}
+const retults =  await run(`
+const r = {|
   console.log("Hello, world");
   const p = await call("Hello, world");
   // throw new Error("Hello, world");
   return p;
-},async (msg: string) => {
+`,async (msg: string) => {
   console.log("msg from sandbox => ", msg);
   await new Promise(resolve => setTimeout(resolve, 1000));
   return msg;
 })
 
 console.log(retults);
+
+
 // while (true) {
 //   await new Promise(resolve => setTimeout(resolve, 10));
 
