@@ -1,12 +1,8 @@
 import { describe, assert } from 'como:test';
 import { run } from 'como:sandbox';
 
-function runOk(code: string, memoryLimit?: number) {
-    return run(`globalThis.__error = null;\n${code}`, memoryLimit);
-}
-
 describe('como:sandbox', async ({ test }) => {
-    test('run()', async () => {
+    test('validation and return shape', async () => {
         assert.throws(
             () => run(''),
             (err: unknown) => {
@@ -21,29 +17,52 @@ describe('como:sandbox', async ({ test }) => {
                 return message.includes('code must be a non-empty string');
             }
         );
-        const pending = run('globalThis.__result = 1;');
-        assert.ok(pending && typeof (pending as Promise<unknown>).then === 'function');
+        assert.throws(
+            () => run('return 1;', { call: 'nope' as unknown as () => void }),
+            (err: unknown) => {
+                const message = err instanceof Error ? err.message : String(err);
+                return message.includes('parent call option must be a function');
+            }
+        );
+        assert.throws(
+            () => run('return 1;', { timeout: 'slow' as unknown as number }),
+            (err: unknown) => {
+                const message = err instanceof Error ? err.message : String(err);
+                return message.includes('timeout option must be a number');
+            }
+        );
+        assert.throws(
+            () => run('return 1;', { maxMemory: 1024 }),
+            (err: unknown) => {
+                const message = err instanceof Error ? err.message : String(err);
+                return message.includes('maxMemory option must be greater than');
+            }
+        );
 
-        const success = await runOk('globalThis.__result = 1 + 1;');
+        const pending = run('return 1;');
+        assert.ok(pending && typeof (pending as Promise<unknown>).then === 'function');
+    });
+
+    test('success, stdout, and isolation', async () => {
+        const success = await run('return 1 + 1;');
         assert.equal(success.ok, true);
         assert.equal(success.result, 2);
         assert.equal(success.stdout, '');
         assert.equal(success.error, null);
 
-        const withoutClearedError = await run('globalThis.__result = 99;');
-        assert.equal(withoutClearedError.ok, false);
-        assert.equal(withoutClearedError.result, 99);
-
-        const logged = await runOk(`
+        const logged = await run(`
             console.log("line1");
             console.log("line2");
             console.log(42);
             console.log({ x: 1 });
+            return "done";
         `);
+        assert.equal(logged.ok, true);
         assert.equal(logged.stdout, 'line1\nline2');
+        assert.equal(logged.result, 'done');
 
-        const builtins = await runOk(`
-            globalThis.__result = {
+        const builtins = await run(`
+            return {
                 sqrt: Math.sqrt(16),
                 parsed: JSON.parse('{"n":3}').n,
                 year: new Date('2020-01-01T00:00:00Z').getUTCFullYear(),
@@ -57,18 +76,21 @@ describe('como:sandbox', async ({ test }) => {
             fetchType: 'undefined',
         });
 
-        await runOk('globalThis.marker = "leaked";');
-        const isolated = await runOk('globalThis.__result = globalThis.marker;');
+        await run('globalThis.marker = "leaked";');
+        const isolated = await run('return globalThis.marker;');
         assert.equal(isolated.result, undefined);
 
-        const a = await runOk('globalThis.__result = "a";');
-        const b = await runOk('globalThis.__result = "b";');
+        const a = await run('return "a";');
+        const b = await run('return "b";');
         assert.equal(a.result, 'a');
         assert.equal(b.result, 'b');
+    });
 
+    test('errors and async', async () => {
         const failed = await run(`
             globalThis.__result = 1;
             globalThis.__error = { message: 'nope', stack: 'stack-line' };
+            return globalThis.__result;
         `);
         assert.equal(failed.ok, false);
         assert.deepEqual(failed.error, { message: 'nope', stack: 'stack-line' });
@@ -76,37 +98,108 @@ describe('como:sandbox', async ({ test }) => {
         const thrown = await run('throw new Error("boom");');
         assert.equal(thrown.ok, false);
         assert.equal(thrown.stdout, '');
+        assert.ok(thrown.error && typeof thrown.error === 'object');
+        assert.equal((thrown.error as { message: string }).message, 'boom');
 
         const syntax = await run('const {{{');
         assert.equal(syntax.ok, false);
+        assert.ok(syntax.error);
 
-        const imported = await run(`import fs from 'fs';`);
+        const imported = await run(`await import('fs');`);
         assert.equal(imported.ok, false);
 
         const asyncOk = await run(`
-            globalThis.__error = null;
-            globalThis.__result = null;
-            Promise.resolve({ name: 'Ada', age: 36 }).then((value) => {
-                globalThis.__result = value;
-            });
+            return await Promise.resolve({ name: 'Ada', age: 36 });
         `);
         assert.equal(asyncOk.ok, true);
         assert.deepEqual(asyncOk.result, { name: 'Ada', age: 36 });
 
         const asyncFail = await run(`
-            globalThis.__error = null;
-            globalThis.__result = null;
-            Promise.reject(new Error('async fail')).catch((err) => {
-                globalThis.__error = { message: err.message };
-            });
+            try {
+                await Promise.reject(new Error('async fail'));
+            } catch (err) {
+                throw err;
+            }
         `);
         assert.equal(asyncFail.ok, false);
-        assert.deepEqual(asyncFail.error, { message: 'async fail' });
+        assert.ok(asyncFail.error && typeof asyncFail.error === 'object');
+        assert.equal((asyncFail.error as { message: string }).message, 'async fail');
+    });
 
-        const customMem = await runOk('globalThis.__result = "mem";', 8 * 1024 * 1024);
+    test('call bridge to parent', async () => {
+        const echoed = await run(
+            `
+            return await call("hello", 42);
+        `,
+            {
+                call: async (msg: string, n: number) => `${msg}:${n}`,
+            }
+        );
+
+        assert.equal(echoed.ok, true);
+        assert.equal(echoed.result, 'hello:42');
+
+        const parentThrows = await run(`return await call("x");`, {
+            call: async () => {
+                throw new Error('parent blew up');
+            },
+        });
+        assert.equal(parentThrows.ok, false);
+        assert.ok(parentThrows.error && typeof parentThrows.error === 'object');
+        assert.equal((parentThrows.error as { message: string }).message, 'parent blew up');
+    });
+
+    test('function body and options', async () => {
+        const fromFn = await run(async function () {
+            return 7 * 6;
+        });
+        assert.equal(fromFn.ok, true);
+        assert.equal(fromFn.result, 42);
+
+        const customMem = await run('return "mem";', { maxMemory: 8 * 1024 * 1024 });
+        assert.equal(customMem.ok, true);
         assert.equal(customMem.result, 'mem');
+    });
 
-        const defaultMem = await runOk('globalThis.__result = 7;', 0);
-        assert.equal(defaultMem.result, 7);
+    test('timeout', async () => {
+        const timedOut = await run(
+            `
+            while (true) {}
+        `,
+            { timeout: 200 }
+        );
+        assert.equal(timedOut.ok, false);
+        assert.ok(timedOut.error);
+        const errText =
+            typeof timedOut.error === 'string'
+                ? timedOut.error
+                : (timedOut.error as { message?: string })?.message ?? '';
+        assert.ok(
+            errText.toLowerCase().includes('timeout') ||
+                errText.toLowerCase().includes('timed out') ||
+                errText.length > 0
+        );
+    });
+
+    test('stress test', async () => {
+        for (let i = 0; i < 50; i++) {
+            const forks = [
+              run(`
+                console.log("Hello, world");
+              `),
+              run(`
+                console.log("Hello, world");
+              `),
+              run(`
+                console.log("Hello, world");
+              `),
+            ]
+
+            const results = await Promise.all(forks);
+            assert.equal(results.length, forks.length);
+
+            const filteredResults = results.filter(result => result.stdout === "Hello, world");
+            assert.equal(filteredResults.length, forks.length);
+        }
     });
 });

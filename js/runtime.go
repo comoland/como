@@ -7,17 +7,27 @@ import "C"
 import (
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"github.com/mattn/go-pointer"
 )
 
+type ExecutionTimeout struct {
+	timeout  time.Duration
+	flag     *int32
+	timer    *time.Timer
+	deadline time.Time
+}
+
 type JSRunTime struct {
-	rt              *C.JSRuntime
-	mainThread      bool
-	classFunctionId uint32
-	classObjectId   uint32
-	infoStr         *C.char // Store runtime info string for potential cleanup
+	Host             *Context
+	rt               *C.JSRuntime
+	executionTimeout *ExecutionTimeout
+	mainThread       bool
+	classFunctionId  uint32
+	classObjectId    uint32
+	infoStr          *C.char // Store runtime info string for potential cleanup
 }
 
 func NewRuntime() *JSRunTime {
@@ -177,6 +187,26 @@ func (runtime *JSRunTime) SetStripInfo(flags int) {
 	C.JS_SetStripInfo(runtime.rt, C.int(flags))
 }
 
+func (runtime *JSRunTime) SetExecutionTimeout(timeout time.Duration) {
+	runtime.executionTimeout = new(ExecutionTimeout)
+	runtime.executionTimeout.timeout = timeout
+	runtime.executionTimeout.flag = new(int32)
+	runtime.executionTimeout.deadline = time.Now().Add(timeout)
+	runtime.ArmInterrupt(runtime.executionTimeout.flag)
+	runtime.executionTimeout.timer = time.AfterFunc(timeout, func() {
+		RaiseInterrupt(runtime.executionTimeout.flag)
+		runtime.executionTimeout.timer.Stop()
+	})
+}
+
+func (runtime *JSRunTime) IsExecutionTimedOut() bool {
+	if runtime.executionTimeout == nil {
+		return false
+	}
+
+	return time.Now().After(runtime.executionTimeout.deadline) || InterruptRaised(runtime.executionTimeout.flag)
+}
+
 // ArmInterrupt installs a handler that aborts JS execution once flag is non-zero.
 // flag must stay allocated until the runtime is freed. Raise it from any goroutine.
 func (runtime *JSRunTime) ArmInterrupt(flag *int32) {
@@ -197,6 +227,10 @@ func InterruptRaised(flag *int32) bool {
 // DisableModuleLoader rejects import and dynamic import for this runtime.
 func (runtime *JSRunTime) DisableModuleLoader() {
 	C.como_disable_module_loader(runtime.rt)
+}
+
+func (runtime *JSRunTime) SetHostEnvironment(env *Context) {
+	runtime.Host = env
 }
 
 // SetCanBlock sets whether blocking operations are allowed

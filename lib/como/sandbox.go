@@ -1,13 +1,11 @@
 package como
 
 import (
-	"fmt"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/comoland/como/js"
-	// "github.com/comoland/como/runtime"
 )
 
 func registerSandbox(ctx *js.Context) {
@@ -21,14 +19,9 @@ func registerSandbox(ctx *js.Context) {
 
 		cb := ctx.Writer(args.GetValue(1))
 
-		memoryLimit := int64(5 * 1024 * 1024)
-
-		if args.Len() > 1 {
-			m, ok := args.Get(1).(int64)
-			if ok && m > 0 {
-				memoryLimit = m
-			}
-		}
+		options := args.GetValue(2)
+		memoryLimit := options.Get("maxMemory").(int64)
+		timeout := options.Get("timeout").(int64)
 
 		async := ctx.Async(func(async js.Promise) {
 			runtime.LockOSThread()
@@ -38,15 +31,8 @@ func registerSandbox(ctx *js.Context) {
 			rt.SetMaxStackSize(256 * 1024)
 			rt.SetCanBlock(true)
 			rt.DisableModuleLoader()
-			// rt.SetExecutionTimeout(1 * time.Second)
+			rt.SetExecutionTimeout(time.Duration(timeout) * time.Millisecond)
 			sandbox := rt.NewContext()
-
-			flag := new(int32)
-			rt.ArmInterrupt(flag)
-			time.AfterFunc(2*time.Second, func() {
-				fmt.Println("interrupt")
-				js.RaiseInterrupt(flag)
-			})
 
 			var logLines []string
 
@@ -85,7 +71,15 @@ func registerSandbox(ctx *js.Context) {
 
 			if v.IsPromise() {
 				vv := sandbox.Await(v)
-				if v.IsPromiseRejected() && vv.IsError() {
+				if v.IsPromiseRejected() {
+					if vv.IsError() {
+						sandboxErrorMsg = vv.Error()
+					} else {
+						er := vv.PromiseResult()
+						sandboxErrorMsg = er.PromiseResult().String()
+						er.Free()
+					}
+				} else if vv.IsError() {
 					sandboxErrorMsg = vv.Error()
 				}
 
@@ -93,11 +87,7 @@ func registerSandbox(ctx *js.Context) {
 			}
 
 			v.Free()
-
 			sandbox.Loop()
-			// if js.InterruptRaised(flag) {
-			// 	sandboxErrorMsg = "timeout"
-			// }
 
 			success := true
 

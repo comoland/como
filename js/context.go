@@ -960,6 +960,11 @@ func (ctx *Context) Await(v Value) Value {
 
 	var ret C.JSValue
 	for {
+		if ctx.runtime.IsExecutionTimedOut() {
+			ret = ctx.Error("execution timed out").c
+			break
+		}
+
 		state := C.JS_PromiseState(ctx.c, v.c)
 		if state == C.JS_PROMISE_FULFILLED {
 			ret = C.JS_PromiseResult(ctx.c, v.c)
@@ -972,6 +977,8 @@ func (ctx *Context) Await(v Value) Value {
 		} else {
 			break
 		}
+
+		time.Sleep(1 * time.Millisecond)
 	}
 
 	return ctx.Value(ret)
@@ -986,6 +993,11 @@ func (ctx *Context) AwaitNested(v Value) Value {
 
 	var ret C.JSValue
 	for {
+		if ctx.runtime.IsExecutionTimedOut() {
+			ret = ctx.Error("execution timed out").c
+			break
+		}
+
 		state := C.JS_PromiseState(ctx.c, v.c)
 		if state == C.JS_PROMISE_FULFILLED {
 			ret = C.JS_PromiseResult(ctx.c, v.c)
@@ -1004,7 +1016,7 @@ func (ctx *Context) AwaitNested(v Value) Value {
 					val.in <- ret
 				}
 			default:
-				time.Sleep(1 * time.Millisecond)
+				time.Sleep(10 * time.Millisecond)
 				ctx.runPendingJobs()
 			}
 		} else {
@@ -1318,10 +1330,9 @@ func (w *Writer) CallAsync(arg interface{}) *Error {
 		ret := w.cb.JsCall(ctx.GoToJSValue(arg))
 		defer ret.Free()
 		if ret.IsPromise() {
-			vv := ctx.AwaitNested(ret)
+			vv := ctx.Await(ret)
 			if ret.IsPromiseRejected() {
 				result := ret.PromiseResult()
-				fmt.Println("promise rejected", result)
 				w.err = &Error{Cause: result.String()}
 				result.Free()
 			} else {
