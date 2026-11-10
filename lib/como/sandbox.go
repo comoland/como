@@ -1,8 +1,10 @@
 package como
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/comoland/como/js"
 	// "github.com/comoland/como/runtime"
@@ -38,6 +40,13 @@ func registerSandbox(ctx *js.Context) {
 			rt.DisableModuleLoader()
 			// rt.SetExecutionTimeout(1 * time.Second)
 			sandbox := rt.NewContext()
+
+			flag := new(int32)
+			rt.ArmInterrupt(flag)
+			time.AfterFunc(2*time.Second, func() {
+				fmt.Println("interrupt")
+				js.RaiseInterrupt(flag)
+			})
 
 			var logLines []string
 
@@ -86,6 +95,10 @@ func registerSandbox(ctx *js.Context) {
 			v.Free()
 
 			sandbox.Loop()
+			// if js.InterruptRaised(flag) {
+			// 	sandboxErrorMsg = "timeout"
+			// }
+
 			success := true
 
 			stdout := strings.Join(logLines, "\n")
