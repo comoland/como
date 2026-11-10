@@ -63,7 +63,6 @@ func registerSandbox(ctx *js.Context) {
 				},
 			})
 
-			// Evaluate code using EvalFile
 			v, err := sandbox.EvalModule("<sandbox>", code)
 			if err != nil {
 				panic(err)
