@@ -2,7 +2,6 @@ package como
 
 import (
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/comoland/como/js"
@@ -34,11 +33,12 @@ func registerSandbox(ctx *js.Context) {
 			rt.SetExecutionTimeout(time.Duration(timeout) * time.Millisecond)
 			sandbox := rt.NewContext()
 
-			var logLines []string
+			// var logLines []string
 
 			global := sandbox.GlobalObject()
 
 			var sandboxErrorMsg any
+			var stdoutVal any
 
 			if cb != nil {
 				global.Set("__callParent", func(args js.Arguments) interface{} {
@@ -54,15 +54,18 @@ func registerSandbox(ctx *js.Context) {
 				})
 			}
 
-			global.Set("console", map[string]interface{}{
-				"log": func(args js.Arguments) interface{} {
-					msg, ok := args.Get(0).(string)
-					if ok {
-						logLines = append(logLines, msg)
-					}
-					return nil
-				},
-			})
+			// global.Set("console", map[string]interface{}{
+			// 	"log": func(args js.Arguments) interface{} {
+			// 		msg := args.Get(0)
+			// 		fmt.Println("msg => ", msg)
+			// 		if ok {
+			// 			logLines = append(logLines, msg)
+			// 		} else {
+			// 			fmt.Println("msg => ", args.Get(0))
+			// 		}
+			// 		return nil
+			// 	},
+			// })
 
 			v, err := sandbox.EvalModule("<sandbox>", code)
 			if err != nil {
@@ -70,7 +73,7 @@ func registerSandbox(ctx *js.Context) {
 			}
 
 			if v.IsPromise() {
-				vv := sandbox.Await(v)
+				vv := sandbox.AwaitNested(v)
 				if v.IsPromiseRejected() {
 					if vv.IsError() {
 						sandboxErrorMsg = vv.Error()
@@ -91,7 +94,9 @@ func registerSandbox(ctx *js.Context) {
 
 			success := true
 
-			stdout := strings.Join(logLines, "\n")
+			// stdout := strings.Join(logLines, "\n")
+			stdout := global.GetValue("__stdout")
+			stdoutVal = stdout.ToGo()
 
 			sandboxError := global.GetValue("__error")
 			if !sandboxError.IsNull() {
@@ -108,6 +113,7 @@ func registerSandbox(ctx *js.Context) {
 			async.Resolve(func() any {
 				sandboxResult.Free()
 				sandboxError.Free()
+				stdout.Free()
 				global.Free()
 				sandbox.Free()
 
@@ -118,7 +124,7 @@ func registerSandbox(ctx *js.Context) {
 				return map[string]interface{}{
 					"ok":     success,
 					"result": sandboxResultObj,
-					"stdout": stdout,
+					"stdout": stdoutVal,
 					"error":  sandboxErrorMsg,
 				}
 			})

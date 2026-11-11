@@ -1330,7 +1330,7 @@ func (w *Writer) CallAsync(arg interface{}) *Error {
 		ret := w.cb.JsCall(ctx.GoToJSValue(arg))
 		defer ret.Free()
 		if ret.IsPromise() {
-			vv := ctx.Await(ret)
+			vv := ctx.AwaitNested(ret)
 			if ret.IsPromiseRejected() {
 				result := ret.PromiseResult()
 				w.err = &Error{Cause: result.String()}
