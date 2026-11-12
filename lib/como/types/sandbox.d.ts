@@ -13,6 +13,11 @@ declare module 'como:sandbox' {
         message: string;
         stack?: string;
         name?: string;
+        /** 1-based line in user code (stack frames adjusted for sandbox wrapper) */
+        line?: number | null;
+        column?: number | null;
+        /** Source text of that line in the user code */
+        code?: string | null;
     }
 
     /**
