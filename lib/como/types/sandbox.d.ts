@@ -38,6 +38,8 @@ declare module 'como:sandbox' {
         timeout?: number;
         /** Heap limit in bytes; must be &gt; 5MB (default 10MB) */
         maxMemory?: number;
+        /** Code to inject into the sandbox */
+        injectSandboxCode?: string;
     }
 
     /**
