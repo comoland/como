@@ -54,19 +54,6 @@ func registerSandbox(ctx *js.Context) {
 				})
 			}
 
-			// global.Set("console", map[string]interface{}{
-			// 	"log": func(args js.Arguments) interface{} {
-			// 		msg := args.Get(0)
-			// 		fmt.Println("msg => ", msg)
-			// 		if ok {
-			// 			logLines = append(logLines, msg)
-			// 		} else {
-			// 			fmt.Println("msg => ", args.Get(0))
-			// 		}
-			// 		return nil
-			// 	},
-			// })
-
 			v, err := sandbox.EvalModule("<sandbox>", code)
 			if err != nil {
 				panic(err)
@@ -94,7 +81,6 @@ func registerSandbox(ctx *js.Context) {
 
 			success := true
 
-			// stdout := strings.Join(logLines, "\n")
 			stdout := global.GetValue("__stdout")
 			stdoutVal = stdout.ToGo()
 
