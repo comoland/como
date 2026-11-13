@@ -57,8 +57,9 @@ describe('como:sandbox', async ({ test }) => {
             console.log({ x: 1 });
             return "done";
         `);
+
         assert.equal(logged.ok, true);
-        assert.equal(logged.stdout, 'line1\nline2');
+        assert.equal(logged.stdout, 'line1\nline2\n42\n{"x":1}\n');
         assert.equal(logged.result, 'done');
 
         const builtins = await run(`
@@ -198,7 +199,7 @@ describe('como:sandbox', async ({ test }) => {
             const results = await Promise.all(forks);
             assert.equal(results.length, forks.length);
 
-            const filteredResults = results.filter(result => result.stdout === "Hello, world");
+            const filteredResults = results.filter(result => result.stdout === "Hello, world\n");
             assert.equal(filteredResults.length, forks.length);
         }
     });
