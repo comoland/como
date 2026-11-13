@@ -1,5 +1,10 @@
 import { describe, assert } from 'como:test';
-import { run } from 'como:sandbox';
+import { run, type SandboxErrorInfo } from 'como:sandbox';
+
+function sandboxError(result: Awaited<ReturnType<typeof run>>): SandboxErrorInfo {
+    assert.ok(result.error && typeof result.error === 'object', 'expected structured sandbox error');
+    return result.error as SandboxErrorInfo;
+}
 
 describe('como:sandbox', async ({ test }) => {
     test('validation and return shape', async () => {
@@ -125,6 +130,48 @@ describe('como:sandbox', async ({ test }) => {
         assert.equal(asyncFail.ok, false);
         assert.ok(asyncFail.error && typeof asyncFail.error === 'object');
         assert.equal((asyncFail.error as { message: string }).message, 'async fail');
+    });
+
+    test('error capture and source location', async () => {
+        const userCode = [
+            'const one = 1;',
+            'throw new Error("sandbox boom");',
+            'return one;',
+        ].join('\n');
+
+        const runtime = await run(userCode);
+        assert.equal(runtime.ok, false);
+        assert.equal(runtime.result, null);
+        const runtimeErr = sandboxError(runtime);
+        assert.equal(runtimeErr.name, 'Error');
+        assert.equal(runtimeErr.message, 'sandbox boom');
+        assert.equal(runtimeErr.line, 2);
+        assert.equal(runtimeErr.code, 'throw new Error("sandbox boom");');
+        assert.ok(runtimeErr.stack?.includes('<input>:2:'));
+
+        const parentCode = [
+            'await call("step-one");',
+            'await call("step-two");',
+            'return "never";',
+        ].join('\n');
+
+        const fromCall = await run(parentCode, {
+            call: async (step: string) => {
+                if (step === 'step-two') {
+                    throw new Error('parent step-two failed');
+                }
+                return step;
+            },
+        });
+
+        assert.equal(fromCall.ok, false);
+        assert.equal(fromCall.result, null);
+        const callErr = sandboxError(fromCall);
+        assert.equal(callErr.name, 'Error');
+        assert.equal(callErr.message, 'parent step-two failed');
+        assert.equal(callErr.line, 2);
+        assert.equal(callErr.code, 'await call("step-two");');
+        assert.ok(callErr.stack?.includes('<input>:2:'));
     });
 
     test('call bridge to parent', async () => {
