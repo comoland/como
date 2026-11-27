@@ -7,7 +7,6 @@ package js
 import "C"
 import (
 	"fmt"
-	"os"
 	"unsafe"
 
 	"github.com/mattn/go-pointer"
@@ -27,13 +26,6 @@ func evalFile(ctx *C.JSContext, filename string, code string, evalType int) C.JS
 	defer C.free(unsafe.Pointer(filenamePtr))
 
 	val := C.JS_Eval(ctx, codePtr, C.size_t(len(code)), filenamePtr, C.int(evalType))
-
-	if isException(val) {
-		defer C.JS_FreeValue(ctx, val)
-		C.js_std_dump_error(ctx)
-		os.Exit(5)
-	}
-
 	return val
 }
 

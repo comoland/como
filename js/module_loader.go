@@ -262,7 +262,9 @@ func moduleLoader(c *C.JSContext, module_name *C.char, opque unsafe.Pointer) *C.
 	filename := C.GoString(module_name)
 	m, err := ctx.LoadModule(filename, 0)
 	if err != nil {
-		ctx.Throw(err.Error())
+		if C.JS_HasException(c) == 0 {
+			ctx.Throw(err.Error())
+		}
 		return nil
 	}
 	ctx.ModuleLoader.setModuleDef(filename, m)
@@ -442,7 +444,12 @@ func (ctx *Context) LoadModule(filename string, isMain int) (*C.JSModuleDef, err
 		return nil, err
 	}
 
-	return ctx.LoadModuleStr(filename, codeStr, isMain), nil
+	m := ctx.LoadModuleStr(filename, codeStr, isMain)
+	if m == nil {
+		return nil, fmt.Errorf("failed to compile module %s", filename)
+	}
+
+	return m, nil
 }
 
 func (ctx *Context) resolveModule(filename string) (*moduleLoadResult, error) {
@@ -866,6 +873,10 @@ func (ctx *Context) wrapModule(filename, code string, isEmbed bool) (string, err
 func (ctx *Context) LoadModuleStr(filename string, codeStr string, isMain int) *C.JSModuleDef {
 	evalType := C.JS_EVAL_TYPE_MODULE | C.JS_EVAL_FLAG_COMPILE_ONLY
 	val := evalFile(ctx.c, filename, codeStr, evalType)
+	if isException(val) {
+		return nil
+	}
+
 	r := C.como_get_value_ptr(val)
 	m := (*C.JSModuleDef)(unsafe.Pointer(r))
 
