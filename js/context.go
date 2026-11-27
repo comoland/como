@@ -549,7 +549,7 @@ func (ctx *Context) GoToJSValue(value interface{}) Value {
 		}
 	case []byte:
 		if len(val) == 0 {
-			jsValue = C.JS_NewNull()
+			jsValue = C.JS_NewArrayBufferCopy(ctx.c, nil, 0)
 		} else {
 			s := unsafe.Pointer(&val[0])
 			b := (*C.uchar)(s)

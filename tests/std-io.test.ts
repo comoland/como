@@ -65,7 +65,7 @@ describe('std:io', async ({ test }) => {
         await writer.close();
         assert.ok(writer.closed);
 
-        expectArrayDeepEqual(writes, [Array.from(ascii('hi')), Array.from(ascii(' there'))]);
+        expectArrayDeepEqual(writes, [Array.from(ascii('hi')), Array.from(ascii(' there')), []]);
     });
 
     test('Reader.pipeTo transfers all data into Writer', async () => {
