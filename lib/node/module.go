@@ -1,6 +1,7 @@
 package node
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/comoland/como/js"
@@ -54,18 +55,27 @@ func registerModule(ctx *js.Context) {
 			return ctx.Throw("Filename must be a string")
 		}
 
+		encoded, err := json.Marshal(filename)
+		if err != nil {
+			return ctx.Throw(err.Error())
+		}
+
 		code := fmt.Sprintf(`
-			import * as all from '%s';
+			import * as all from %s;
 			globalThis.__ex = {...all, ...all.default};
-		`, filename)
+		`, encoded)
 
 		ret, err := ctx.EvalModule("<importer>", code)
 		if err != nil {
-			panic(err.Error())
+			return ctx.Throw(err.Error())
 		}
 
 		defer ret.Free()
+		ex := global.GetValue("__ex")
 		defer global.Set("__ex", nil)
-		return global.GetValue("__ex")
+		if ex.IsUndefined() || ex.IsNull() {
+			return ctx.Throw(fmt.Sprintf("failed to load module %s", filename))
+		}
+		return ex
 	})
 }
