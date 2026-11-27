@@ -25,6 +25,7 @@ package js
 import "C"
 
 import (
+	"fmt"
 	"sync"
 	"unsafe"
 
@@ -138,10 +139,16 @@ func (ctx *Context) ClassObject(finalizer func()) *Function {
 }
 
 //export _js_proxy_call
-func _js_proxy_call(ctx *C.JSContext, fn C.JSValue, thisValue C.JSValueConst, argc int, argvP *C.JSValueConst, flags int) C.JSValue {
+func _js_proxy_call(ctx *C.JSContext, fn C.JSValue, thisValue C.JSValueConst, argc int, argvP *C.JSValueConst, flags int) (ret C.JSValue) {
 	rt := C.JS_GetRuntime(ctx)
 	runtime := GetRuntimeOpaque(rt)
 	jsCtx := GetContextOpaque(ctx)
+
+	defer func() {
+		if r := recover(); r != nil {
+			ret = jsCtx.Throw(fmt.Sprintf("native panic: %v", r)).c
+		}
+	}()
 
 	op := C.JS_GetOpaque(fn, C.uint(runtime.classFunctionId))
 	if op == nil {
@@ -153,10 +160,10 @@ func _js_proxy_call(ctx *C.JSContext, fn C.JSValue, thisValue C.JSValueConst, ar
 	var jsVal Value
 	if isFn && ref != nil {
 		ref.Dup()
+		defer ref.Free()
 		args := Arguments{Ctx: ref.ctx, This: ref.ctx.Value(thisValue), argc: argc, argv: argv}
 		value := ref.goFunc(args)
 		jsVal = ref.ctx.GoToJSValue(value)
-		defer ref.Free()
 	} else {
 		jsVal = jsCtx.Throw("Not a function")
 	}
