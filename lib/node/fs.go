@@ -364,14 +364,33 @@ func registerFS(ctx *js.Context) {
 		if !isString {
 			return ctx.Throw("TypeError: First argument to mkdir must be a string")
 		}
-		mode := os.ModePerm
+		mode := os.FileMode(0o777)
+		recursive := false
 		if args.Len() > 1 {
-			if m, ok := args.Get(1).(int64); ok {
-				mode = os.FileMode(m)
+			switch value := args.Get(1).(type) {
+			case int64:
+				mode = os.FileMode(value)
+			case float64:
+				mode = os.FileMode(value)
+			case map[string]interface{}:
+				if flag, ok := value["recursive"].(bool); ok {
+					recursive = flag
+				}
+				switch optionMode := value["mode"].(type) {
+				case int64:
+					mode = os.FileMode(optionMode)
+				case float64:
+					mode = os.FileMode(optionMode)
+				}
 			}
 		}
 		return ctx.Async(func(async js.Promise) {
-			err := os.MkdirAll(path, mode)
+			var err error
+			if recursive {
+				err = os.MkdirAll(path, mode)
+			} else {
+				err = os.Mkdir(path, mode)
+			}
 			if err != nil {
 				async.Reject(err.Error())
 				return

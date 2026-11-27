@@ -206,7 +206,7 @@ describe('fs directory operations', async ({ test }) => {
         const subDir = '/tmp/test-readdir-recursive/subdir';
         const testFile = '/tmp/test-readdir-recursive/subdir/file.txt';
 
-        await fs.mkdir(subDir);
+        await fs.mkdir(subDir, { recursive: true });
         await fs.writeFile(testFile, Buffer.from('test'));
 
         const entries = await fs.readdir(testDir, { recursive: true });
