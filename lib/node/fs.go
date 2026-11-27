@@ -981,7 +981,13 @@ func registerFS(ctx *js.Context) {
 			return ctx.Throw("TypeError: First argument to mkdtemp must be a string")
 		}
 		return ctx.Async(func(async js.Promise) {
-			dir, err := os.MkdirTemp("", prefix)
+			directory := filepath.Dir(prefix)
+			pattern := filepath.Base(prefix)
+			if prefix != "" && (prefix[len(prefix)-1] == '/' || prefix[len(prefix)-1] == os.PathSeparator) {
+				directory = prefix
+				pattern = ""
+			}
+			dir, err := os.MkdirTemp(directory, pattern)
 			if err != nil {
 				async.Reject(err.Error())
 				return
