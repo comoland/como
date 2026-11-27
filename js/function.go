@@ -7,6 +7,7 @@ package js
 	JSValue _js_proxy_call();
 	void _go_js_object_finalizer();
 	void _go_js_function_finalizer();
+	static JSValue como_js_exception(void) { return JS_EXCEPTION; }
 
 	__attribute__((weak))
 	JSClassDef JS_Function_Struct = {
@@ -146,6 +147,10 @@ func _js_proxy_call(ctx *C.JSContext, fn C.JSValue, thisValue C.JSValueConst, ar
 
 	defer func() {
 		if r := recover(); r != nil {
+			if _, ok := r.(jsException); ok {
+				ret = C.como_js_exception()
+				return
+			}
 			ret = jsCtx.Throw(fmt.Sprintf("native panic: %v", r)).c
 		}
 	}()

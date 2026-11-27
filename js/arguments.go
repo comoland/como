@@ -95,11 +95,17 @@ func (args Arguments) JsValueToString(argIndex int) string {
 	return string(C.GoBytes(unsafe.Pointer(cstr), C.int(length)))
 }
 
+// jsException stops a Go export after a JS exception has been set.
+// _js_proxy_call recovers it and returns JS_EXCEPTION.
+type jsException struct{}
+
 func (args Arguments) GetString(argIndex int) string {
 	str, ok := args.Get(argIndex).(string)
 	if !ok {
-		args.Ctx.Throw2("not a string")
-		args.Ctx.ThrowStackError()
+		msg := C.CString("not a string")
+		defer C.free(unsafe.Pointer(msg))
+		C.ThrowTypeError(args.Ctx.c, msg)
+		panic(jsException{})
 	}
 
 	return str
