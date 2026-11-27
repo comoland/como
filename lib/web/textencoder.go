@@ -35,7 +35,7 @@ func normalizeEncodingLabel(label string) string {
 	case "utf-16be", "utf16be":
 		return EncodingUTF16BE
 	default:
-		return EncodingUTF8 // Default to UTF-8
+		return ""
 	}
 }
 

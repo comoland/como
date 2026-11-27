@@ -222,10 +222,10 @@ describe('TextDecoder', async ({ test }) => {
         });
     });
 
-    test.skip('should throw on unsupported encoding', async ({ expect }) => {
+    test('should throw on unsupported encoding', async ({ expect }) => {
         expect(() => {
             new TextDecoder('iso-8859-1');
-        }).toThrow(/Error/);
+        }).toThrow('The encoding label provided is invalid: iso-8859-1');
     });
 
     test('should handle invalid UTF-8 sequences in non-fatal mode', async ({ expect }) => {
