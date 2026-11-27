@@ -422,11 +422,6 @@ func registerFetch(ctx *js.Context) {
 				})
 			}
 
-			response["clone"] = func(args js.Arguments) interface{} {
-				// Not implemented
-				return ctx.Throw("Response.clone() not implemented")
-			}
-
 			async.Resolve(response)
 		})
 	})
