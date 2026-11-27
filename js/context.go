@@ -1160,6 +1160,10 @@ func (ctx *Context) Error(v interface{}) Value {
 }
 
 func (ctx *Context) ByteToString(data []byte) Value {
+	if len(data) == 0 {
+		return ctx.String("")
+	}
+
 	ptr := (*C.char)(unsafe.Pointer(&data[0]))
 	length := C.size_t(len(data))
 
