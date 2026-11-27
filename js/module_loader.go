@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"github.com/evanw/esbuild/pkg/api"
@@ -44,7 +46,7 @@ type ModuleLoader struct {
 	cache   map[string]string
 
 	sourceMaps  map[string][]byte
-	bundleCache map[string]string
+	bundleCache map[string]cachedBundle
 	moduleDefs  map[string]*C.JSModuleDef
 
 	mu sync.RWMutex
@@ -56,7 +58,7 @@ func newModuleLoader(ctx *Context) *ModuleLoader {
 		aliases:     make(map[string]string),
 		cache:       make(map[string]string),
 		sourceMaps:  make(map[string][]byte),
-		bundleCache: make(map[string]string),
+		bundleCache: make(map[string]cachedBundle),
 		moduleDefs:  make(map[string]*C.JSModuleDef),
 	}
 }
@@ -201,17 +203,38 @@ func (ml *ModuleLoader) getSourceMap(filename string) ([]byte, bool) {
 	return val, ok
 }
 
+type cachedBundle struct {
+	code  string
+	mtime time.Time
+}
+
+func moduleMtime(filename string) time.Time {
+	info, err := os.Stat(filename)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
+
+var (
+	readModuleBytes = os.ReadFile
+	esbuildBuilds   atomic.Int64
+)
+
 func (ml *ModuleLoader) getCachedBundle(filename string) (string, bool) {
 	ml.mu.RLock()
-	defer ml.mu.RUnlock()
-	val, ok := ml.bundleCache[filename]
-	return val, ok
+	entry, ok := ml.bundleCache[filename]
+	ml.mu.RUnlock()
+	if !ok || !entry.mtime.Equal(moduleMtime(filename)) {
+		return "", false
+	}
+	return entry.code, true
 }
 
 func (ml *ModuleLoader) cacheBundle(filename, code string) {
 	ml.mu.Lock()
 	defer ml.mu.Unlock()
-	// ml.bundleCache[filename] = code
+	ml.bundleCache[filename] = cachedBundle{code: code, mtime: moduleMtime(filename)}
 }
 
 func (ml *ModuleLoader) setStackFormatter() {
@@ -515,7 +538,7 @@ func (ctx *Context) loadExternalModule(filename string) (*moduleLoadResult, erro
 		}
 	}
 
-	code, err = os.ReadFile(filename)
+	code, err = readModuleBytes(filename)
 	if err != nil {
 		codeStr, bundleErr := ctx.bundleWithEsbuild(filename)
 		if bundleErr != nil {
@@ -630,6 +653,7 @@ func resolveExportTarget(exports interface{}, subpath, dir string) string {
 }
 
 func (ctx *Context) bundleWithEsbuild(filename string) (string, error) {
+	esbuildBuilds.Add(1)
 	result := api.Build(api.BuildOptions{
 		EntryPoints:      []string{filename},
 		MinifyWhitespace: true,
