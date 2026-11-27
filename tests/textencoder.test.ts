@@ -58,9 +58,24 @@ describe('TextEncoder', async ({ test }) => {
         const buffer = new Uint8Array(3);
         const result = encoder.encodeInto('Hello', buffer);
 
-        expect(result.read).toBe(5); // All characters processed
-        expect(result.written).toBe(3); // Only 3 bytes written
+        expect(result.read).toBe(3);
+        expect(result.written).toBe(3);
         expect(Array.from(buffer)).toMatchObject([72, 101, 108]);
+    });
+
+    test('should not split a code point that does not fit', async ({ expect }) => {
+        const encoder = new TextEncoder();
+        const euro = new Uint8Array(2);
+        const short = encoder.encodeInto('€', euro);
+        expect(short.read).toBe(0);
+        expect(short.written).toBe(0);
+        expect(Array.from(euro)).toMatchObject([0, 0]);
+
+        const both = new Uint8Array(4);
+        const full = encoder.encodeInto('a€', both);
+        expect(full.read).toBe(2);
+        expect(full.written).toBe(4);
+        expect(Array.from(both)).toMatchObject([0x61, 0xe2, 0x82, 0xac]);
     });
 
     test('should throw on invalid encodeInto arguments', async ({ expect }) => {

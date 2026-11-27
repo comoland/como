@@ -46,22 +46,19 @@ func encodeUTF8(input string) []byte {
 
 // encodeUTF8Into encodes a string to UTF-8 bytes into an existing buffer
 func encodeUTF8Into(input string, buffer []byte) (read, written int) {
-	inputBytes := []byte(input)
-
-	// Calculate how much we can write
-	maxWrite := len(buffer)
-	actualWrite := len(inputBytes)
-	if actualWrite > maxWrite {
-		actualWrite = maxWrite
+	for _, r := range input {
+		size := utf8.RuneLen(r)
+		if size < 0 || written+size > len(buffer) {
+			return read, written
+		}
+		utf8.EncodeRune(buffer[written:], r)
+		written += size
+		if r > 0xFFFF {
+			read += 2
+		} else {
+			read++
+		}
 	}
-
-	// Copy bytes
-	copy(buffer[:actualWrite], inputBytes[:actualWrite])
-
-	// Calculate characters read (approximate)
-	read = len(input)
-	written = actualWrite
-
 	return read, written
 }
 
