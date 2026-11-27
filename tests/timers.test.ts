@@ -203,6 +203,63 @@ describe('timers', async ({ test }) => {
         assert.equal(result, arr);
     });
 
+    test('unref should not prevent timer callback', async () => {
+        let executed = false;
+        const timer = setTimeout(() => {
+            executed = true;
+        }, 20);
+        timer.unref();
+        await sleep(50);
+        assert.ok(executed, 'unref should not cancel the timer');
+        clearTimeout(timer);
+    });
+
+    test('multiple unref calls should be safe', async () => {
+        let executed = false;
+        const timer = setTimeout(() => {
+            executed = true;
+        }, 20);
+        timer.unref();
+        timer.unref();
+        await sleep(50);
+        assert.ok(executed, 'timer should still fire after multiple unref calls');
+        clearTimeout(timer);
+    });
+
+    test('ref after unref should restore timer handle', async () => {
+        let executed = false;
+        const timer = setTimeout(() => {
+            executed = true;
+        }, 20);
+        timer.unref();
+        timer.ref();
+        await sleep(50);
+        assert.ok(executed, 'timer should fire after ref restores the handle');
+        clearTimeout(timer);
+    });
+
+    test('unref on interval should not stop repeats', async () => {
+        let count = 0;
+        const intervalId = setInterval(() => {
+            count++;
+        }, 10);
+        intervalId.unref();
+        await awaitFor(() => count >= 3);
+        clearInterval(intervalId);
+        assert.ok(count >= 3, 'unref on interval should not stop execution');
+    });
+
+    test('clearTimeout after unref should still prevent callback', async () => {
+        let executed = false;
+        const timer = setTimeout(() => {
+            executed = true;
+        }, 50);
+        timer.unref();
+        clearTimeout(timer);
+        await sleep(60);
+        assert.ok(!executed, 'clearTimeout should still cancel after unref');
+    });
+
     test('async timers', async () => {
         const p = promiso();
 

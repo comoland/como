@@ -3,6 +3,7 @@ package std
 import (
 	"context"
 	_ "embed"
+	"sync/atomic"
 	"time"
 
 	"github.com/comoland/como/js"
@@ -20,21 +21,38 @@ func registerTimers(ctx *js.Context) {
 		}
 
 		ctx.Ref()
-		isFreed := false
+		var cleared atomic.Bool
+		var unrefed atomic.Bool
 		timerCxt, cancel := context.WithCancel(context.Background())
 
+		cancelTimer := func() {
+			if cleared.Swap(true) {
+				return
+			}
+			cancel()
+			callback.Free()
+			if !unrefed.Load() {
+				ctx.UnRef()
+			}
+		}
+
 		tick := func() {
+			if cleared.Load() {
+				return
+			}
 			go func() {
 				select {
 				case <-timerCxt.Done():
 					return
 				case <-time.After(time.Duration(timeout) * time.Millisecond):
-					if isFreed {
+					if cleared.Load() {
 						return
 					}
 
 					ctx.Channel <- func() {
-						// might be freed in celar timeout
+						if cleared.Load() {
+							return
+						}
 						if !callback.IsFunction() {
 							return
 						}
@@ -48,20 +66,26 @@ func registerTimers(ctx *js.Context) {
 		}
 
 		tick()
+		this.Set("cancel", func(args js.Arguments) interface{} {
+			cancelTimer()
+			return nil
+		})
+
 		this.Set("unref", func(args js.Arguments) interface{} {
-			if isFreed {
+			if cleared.Load() || unrefed.Swap(true) {
 				return nil
 			}
 
-			isFreed = true
-			callback.Free()
 			ctx.UnRef()
-			cancel()
-
 			return nil
 		})
 
 		this.Set("ref", func(args js.Arguments) interface{} {
+			if cleared.Load() || !unrefed.Load() {
+				return nil
+			}
+
+			unrefed.Store(false)
 			ctx.Ref()
 			return nil
 		})
