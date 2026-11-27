@@ -38,6 +38,15 @@ func comoPathImpl(ctx *js.Context) any {
 		return filepath.Base(path)
 	}
 
+	path["dirname"] = func(args js.Arguments) interface{} {
+		path, ok := args.Get(0).(string)
+		if !ok {
+			return ctx.Throw("path must be a string")
+		}
+
+		return filepath.Dir(path)
+	}
+
 	// path.join
 	path["join"] = func(args js.Arguments) interface{} {
 		return join(args)

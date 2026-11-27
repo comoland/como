@@ -74,6 +74,7 @@ declare namespace Como {
         resolve: (...args: string[]) => string;
         join: (...args: string[]) => string;
         basename: (path: string) => string;
+        dirname: (path: string) => string;
         walk: (
             path: string,
             callback: (path: string, info: { isDir: boolean; name: string }) => Promise<boolean | void> | void | boolean
