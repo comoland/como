@@ -228,7 +228,7 @@ func registerFetch(ctx *js.Context) {
 		req.Close = strings.EqualFold(req.Header.Get("Connection"), "close")
 
 		// Set referrer
-		if options.Referrer != "" {
+		if options.Referrer != "" && options.Referrer != "about:client" {
 			req.Header.Set("Referer", options.Referrer)
 		}
 
@@ -254,7 +254,7 @@ func registerFetch(ctx *js.Context) {
 				CheckRedirect: func(req *http.Request, via []*http.Request) error {
 					switch options.Redirect {
 					case "error":
-						return http.ErrUseLastResponse
+						return errors.New("TypeError: redirect mode is error")
 					case "manual":
 						return http.ErrUseLastResponse
 					case "follow":
@@ -303,13 +303,17 @@ func registerFetch(ctx *js.Context) {
 
 			headers := make(map[string]interface{})
 			for k, v := range res.Header {
+				if strings.EqualFold(k, "Set-Cookie") {
+					headers["set-cookie"] = v
+					continue
+				}
 				headers[strings.ToLower(k)] = strings.Join(v, ",")
 			}
 
 			response := map[string]interface{}{
 				"headers":    headers,
 				"ok":         res.StatusCode >= 200 && res.StatusCode < 300,
-				"statusText": res.Status,
+				"statusText": http.StatusText(res.StatusCode),
 				"status":     res.StatusCode,
 				"type":       "basic", // or "cors", "opaque", "opaqueredirect"
 				"url":        res.Request.URL.String(),
