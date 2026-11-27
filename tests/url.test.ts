@@ -384,6 +384,11 @@ describe('URL', async ({ test }) => {
         expect(url.hash).toBe('#section');
     });
 
+    test('pathname stops before a hash when there is no query', ({ expect }) => {
+        expect(new URL('https://example.com/path#section').pathname).toBe('/path');
+        expect(new URL('https://example.com/path?x=1#h').pathname).toBe('/path');
+    });
+
     test('URL with IPv6 hostname', ({ expect }) => {
         const url = new URL('http://[2001:db8::1]:8080/');
         expect(url.hostname).toBe('[2001:db8::1]');
