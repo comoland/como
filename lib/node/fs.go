@@ -467,12 +467,13 @@ func registerFS(ctx *js.Context) {
 					}
 
 					fileTypes[i] = map[string]interface{}{
-						"name":        entry.Name(),
-						"isDirectory": entry.IsDir(),
-						"isFile":      !entry.IsDir(),
-						"size":        info.Size(),
-						"mode":        info.Mode(),
-						"modTime":     info.ModTime().UnixNano() / int64(time.Millisecond),
+						"name":            entry.Name(),
+						"isDirectory":     info.Mode().IsDir(),
+						"isFile":          info.Mode().IsRegular(),
+						"isSymbolicLink":  (info.Mode() & os.ModeSymlink) != 0,
+						"size":            info.Size(),
+						"mode":            uint32(info.Mode()),
+						"modTime":         info.ModTime().UnixNano() / int64(time.Millisecond),
 					}
 				}
 				async.Resolve(fileTypes)
@@ -502,7 +503,7 @@ func registerFS(ctx *js.Context) {
 			}
 			async.Resolve(map[string]interface{}{
 				"size":    info.Size(),
-				"mode":    info.Mode(),
+				"mode":    uint32(info.Mode()),
 				"modTime": info.ModTime().UnixNano() / int64(time.Millisecond),
 				"isDir":   info.IsDir(),
 			})
@@ -522,7 +523,7 @@ func registerFS(ctx *js.Context) {
 			}
 			async.Resolve(map[string]interface{}{
 				"size":    info.Size(),
-				"mode":    info.Mode(),
+				"mode":    uint32(info.Mode()),
 				"modTime": info.ModTime().UnixNano() / int64(time.Millisecond),
 				"isDir":   info.IsDir(),
 			})
@@ -1096,7 +1097,7 @@ func registerFS(ctx *js.Context) {
 			}
 			async.Resolve(map[string]interface{}{
 				"size":    info.Size(),
-				"mode":    info.Mode(),
+				"mode":    uint32(info.Mode()),
 				"modTime": info.ModTime().UnixNano() / int64(time.Millisecond),
 				"isDir":   info.IsDir(),
 			})
@@ -1647,12 +1648,13 @@ func registerFS(ctx *js.Context) {
 					}
 
 					fileTypes[i] = map[string]interface{}{
-						"name":        entry.Name(),
-						"isDirectory": entry.IsDir(),
-						"isFile":      !entry.IsDir(),
-						"size":        info.Size(),
-						"mode":        info.Mode(),
-						"modTime":     info.ModTime().UnixNano() / int64(time.Millisecond),
+						"name":            entry.Name(),
+						"isDirectory":     info.Mode().IsDir(),
+						"isFile":          info.Mode().IsRegular(),
+						"isSymbolicLink":  (info.Mode() & os.ModeSymlink) != 0,
+						"size":            info.Size(),
+						"mode":            uint32(info.Mode()),
+						"modTime":         info.ModTime().UnixNano() / int64(time.Millisecond),
 					}
 				}
 				async.Resolve(fileTypes)
