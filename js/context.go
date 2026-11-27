@@ -1486,12 +1486,12 @@ func (r *Writer) Read(buf []byte) (int, error) {
 }
 
 func (w *Writer) Close() error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
 	if w == nil {
 		return nil
 	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
 
 	if !w.closed {
 		w.eof = true

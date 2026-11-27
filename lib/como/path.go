@@ -35,7 +35,7 @@ func comoPathImpl(ctx *js.Context) any {
 			return ctx.Throw("path must be a string")
 		}
 
-		return filepath.Dir(path)
+		return filepath.Base(path)
 	}
 
 	// path.join
@@ -87,7 +87,9 @@ func comoPathImpl(ctx *js.Context) any {
 		})
 
 		async.Finally(func(args js.Arguments) interface{} {
-			writer.Close()
+			if writer != nil {
+				writer.Close()
+			}
 			return nil
 		})
 
@@ -267,7 +269,7 @@ func comoPathImpl(ctx *js.Context) any {
 				return ctx.Throw("path must be a string")
 			}
 
-			return filepath.Dir(path)
+			return filepath.Base(path)
 		})
 
 		embedFsProps.Set("readFile", func(args js.Arguments) interface{} {
