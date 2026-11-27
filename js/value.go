@@ -49,8 +49,7 @@ func int64FromValue(value interface{}) int64 {
 }
 
 func (ctx *Context) Value(v C.JSValue) Value {
-	val := Value{c: v, ctx: ctx}
-	return val
+	return Value{c: v, ctx: ctx}
 }
 
 func (val Value) AutoFree() Value {
@@ -179,7 +178,7 @@ func (v Value) Push(value interface{}) Value {
 	ctx := v.ctx
 	arr := v.c
 
-	len := v.Get("length").(int64)
+	len := v.Length()
 	jsVal := ctx.goToJSValue(value)
 	C.JS_SetPropertyUint32(ctx.c, arr, C.uint32_t(uint(len)), jsVal)
 	return ctx.Value(jsVal)
@@ -193,10 +192,18 @@ func (v Value) Get(name string) interface{} {
 	return v.ctx.JsToGoValue(jsVal)
 }
 
-func (v Value) ToString() string {
+func (v Value) ToString() (string, error) {
 	jsVal := C.JS_ToString(v.ctx.c, v.c)
+	if C.JS_IsException(jsVal) == 1 {
+		v.ctx.FreeValue(jsVal)
+		return "", v.ctx.readException()
+	}
 	defer v.ctx.FreeValue(jsVal)
-	return v.ctx.JsToGoValue(jsVal).(string)
+	text, ok := v.ctx.JsToGoValue(jsVal).(string)
+	if !ok {
+		return "", &Error{Name: "TypeError", Cause: "toString did not return a string"}
+	}
+	return text, nil
 }
 
 func (val Value) GetUnsafeBuffer() ([]byte, error) {
@@ -377,7 +384,16 @@ func (v Value) GetInt(i uint) interface{} {
 }
 
 func (v Value) Length() int64 {
-	return v.Get("length").(int64)
+	switch n := v.Get("length").(type) {
+	case int64:
+		return n
+	case float64:
+		return int64(n)
+	case int:
+		return int64(n)
+	default:
+		return 0
+	}
 }
 
 func (v Value) SetFunction(name string, fn func(args Arguments) interface{}) *Function {
@@ -420,11 +436,12 @@ func (v Value) Dup() Value {
 	return Value{ctx: v.ctx, c: v.ctx.DupValue(v.c)}
 }
 
+// Arguments passed into a host call are borrowed. A returned value is owned by
+// the caller. A setter steals the reference it is given.
 func (val Value) Free() Value {
 	if val.isFree || val.ctx == nil {
 		return val
 	}
-
 	val.isFree = true
 	val.ctx.FreeValue(val.c)
 	return val

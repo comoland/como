@@ -44,7 +44,10 @@ func registerProcess(ctx *js.Context) {
 	})
 
 	mod.Export("stdout", func(args js.Arguments) interface{} {
-		arg := args.GetValue(0).ToString()
+		arg, err := args.GetValue(0).ToString()
+		if err != nil {
+			return ctx.Throw(err.Error())
+		}
 		os.Stdout.Write([]byte(arg))
 
 		return nil

@@ -151,212 +151,8 @@ func (ctx *Context) GetOwnPropertyNames(v C.JSValue) (map[string]interface{}, er
 	return values, nil
 }
 
-func (ctx *Context) JsToGoValue2(value interface{}) (interface{}, error) {
-	var v C.JSValue
-	switch valueType := value.(type) {
-	case Value:
-		v = valueType.c
-	case C.JSValue:
-		v = valueType
-	default:
-		return value, nil
-	}
-
-	// Check for exceptions early
-	if C.JS_IsException(v) == 1 {
-		C.JS_FreeValue(ctx.c, v)
-		return nil, fmt.Errorf("JSValue is an exception")
-	}
-
-	if C.JS_IsBool(v) == 1 {
-		return C.como_get_val_int(v) == 1, nil
-	}
-
-	valueTag := C.como_js_type(v)
-
-	if valueTag == C.JS_TAG_FLOAT64 {
-		var val C.double
-		if err := C.JS_ToFloat64(ctx.c, &val, v); err != 0 {
-			C.JS_FreeValue(ctx.c, v)
-			return nil, fmt.Errorf("failed to convert to float64")
-		}
-		return float64(val), nil
-	}
-
-	if valueTag == C.JS_TAG_INT {
-		var val C.int64_t
-		if err := C.JS_ToInt64(ctx.c, &val, v); err != 0 {
-			C.JS_FreeValue(ctx.c, v)
-			return nil, fmt.Errorf("failed to convert to int64")
-		}
-		return int64(val), nil
-	}
-
-	if valueTag == C.JS_TAG_STRING {
-		ptr := C.JS_ToCString(ctx.c, v)
-		if ptr == nil {
-			C.JS_FreeValue(ctx.c, v)
-			return nil, fmt.Errorf("failed to convert string")
-		}
-		s := C.GoString(ptr)
-		C.JS_FreeCString(ctx.c, ptr)
-		return s, nil
-	}
-
-	if valueTag == C.JS_TAG_NULL {
-		return nil, nil
-	}
-
-	if valueTag == C.JS_TAG_OBJECT {
-		len := C.size_t(0)
-		buf := C.JS_GetArrayBuffer(ctx.c, &len, v)
-		if buf != nil {
-			if len > 1<<30 {
-				C.JS_FreeValue(ctx.c, v)
-				return nil, fmt.Errorf("ArrayBuffer length exceeds maximum safe size")
-			}
-			b := (*[1 << 30]byte)(unsafe.Pointer(buf))[:len:len]
-			s := make([]byte, len)
-			copy(s, b)
-			return s, nil
-		}
-		// Check if it's a TypedArray (Uint8Array, etc.)
-		var byteOffset, byteLength, bytesPerElement C.size_t
-		typedArrayBuf := C.JS_GetTypedArrayBuffer(ctx.c, v, &byteOffset, &byteLength, &bytesPerElement)
-		if C.JS_IsException(typedArrayBuf) == 0 {
-			// Not an exception, check if it's a valid value
-			if C.JS_IsNull(typedArrayBuf) == 0 && C.JS_IsUndefined(typedArrayBuf) == 0 {
-				defer C.JS_FreeValue(ctx.c, typedArrayBuf)
-				bufLen := C.size_t(0)
-				bufPtr := C.JS_GetArrayBuffer(ctx.c, &bufLen, typedArrayBuf)
-				if bufPtr != nil {
-					// Calculate the actual view bounds
-					start := int(byteOffset)
-					end := start + int(byteLength)
-					if end > int(bufLen) {
-						end = int(bufLen)
-					}
-					if start >= 0 && start < end {
-						viewLen := end - start
-						if viewLen > 1<<30 {
-							C.JS_FreeValue(ctx.c, v)
-							return nil, fmt.Errorf("TypedArray length exceeds maximum safe size")
-						}
-						b := (*[1 << 30]byte)(unsafe.Pointer(bufPtr))[start:end:end]
-						s := make([]byte, viewLen)
-						copy(s, b)
-						return s, nil
-					}
-				}
-			} else {
-				// Free null/undefined values
-				C.JS_FreeValue(ctx.c, typedArrayBuf)
-			}
-		} else {
-			// Exception occurred, free it
-			C.JS_FreeValue(ctx.c, typedArrayBuf)
-		}
-
-		if C.JS_IsFunction(ctx.c, v) == 1 {
-			return ctx.JsFunction(v), nil
-		}
-
-		if C.JS_IsArray(ctx.c, v) == 1 {
-			arr := ctx.Value(v)
-			len := arr.Length()
-			if len > 1<<30 {
-				C.JS_FreeValue(ctx.c, v)
-				return nil, fmt.Errorf("array length exceeds maximum safe size")
-			}
-			values := make([]interface{}, len)
-
-			for i := 0; i < int(len); i++ {
-				val := C.JS_GetPropertyUint32(ctx.c, arr.c, C.uint32_t(i))
-				if C.JS_IsException(val) == 1 {
-					C.JS_FreeValue(ctx.c, val)
-					C.JS_FreeValue(ctx.c, v)
-					return nil, fmt.Errorf("exception getting array element at index %d", i)
-				}
-				ret, err := ctx.JsToGoValue2(val)
-				C.JS_FreeValue(ctx.c, val) // Always free val, assuming JsToGoValue duplicates if needed
-				if err != nil {
-					C.JS_FreeValue(ctx.c, v)
-					return nil, fmt.Errorf("failed to convert array element at index %d: %w", i, err)
-				}
-				values[i] = ret
-			}
-			return values, nil
-		}
-
-		var propLen C.uint32_t
-		var tab *C.JSPropertyEnum
-		if C.JS_GetOwnPropertyNames(ctx.c, &tab, &propLen, v, C.JS_GPN_STRING_MASK|C.JS_GPN_ENUM_ONLY) < 0 {
-			C.JS_FreeValue(ctx.c, v)
-			return nil, fmt.Errorf("failed to get object property names")
-		}
-		defer func() {
-			if tab != nil {
-				for i := 0; i < int(propLen); i++ {
-					C.JS_FreeAtom(ctx.c, (*[1 << 30]C.JSPropertyEnum)(unsafe.Pointer(tab))[i].atom)
-				}
-				C.js_free(ctx.c, unsafe.Pointer(tab))
-			}
-		}()
-
-		if propLen > 1<<30 {
-			C.JS_FreeValue(ctx.c, v)
-			return nil, fmt.Errorf("property enum length exceeds maximum safe size")
-		}
-		values := make(map[string]interface{}, propLen)
-
-		for i := 0; i < int(propLen); i++ {
-			prop := (*[1 << 30]C.JSPropertyEnum)(unsafe.Pointer(tab))[i]
-			keyPtr := C.JS_AtomToCString(ctx.c, prop.atom)
-			if keyPtr == nil {
-				C.JS_FreeValue(ctx.c, v)
-				return nil, fmt.Errorf("failed to convert property name at index %d", i)
-			}
-			key := C.GoString(keyPtr)
-			C.JS_FreeCString(ctx.c, keyPtr)
-
-			val := C.JS_GetProperty(ctx.c, v, prop.atom)
-			if C.JS_IsException(val) == 1 {
-				C.JS_FreeValue(ctx.c, val)
-				C.JS_FreeValue(ctx.c, v)
-				return nil, fmt.Errorf("exception getting property %s", key)
-			}
-			ret, err := ctx.JsToGoValue2(val)
-			C.JS_FreeValue(ctx.c, val) // Always free val, assuming JsToGoValue duplicates if needed
-			if err != nil {
-				C.JS_FreeValue(ctx.c, v)
-				return nil, fmt.Errorf("failed to convert property %s: %w", key, err)
-			}
-			values[key] = ret
-		}
-
-		return values, nil
-	}
-
-	// Fallback: treat as Value if it's a JSValue
-	js, ok := value.(C.JSValue)
-	if ok {
-		return ctx.Value(js), nil
-	}
-
-	return value, nil
-}
-
 // convert js values to their go equivalent
 func (ctx *Context) JsToGoValue(value interface{}) interface{} {
-	// v2, e2 := ctx.JsToGoValue2(value)
-
-	// if e2 != nil {
-	// 	panic(e2.Error())
-
-	// }
-
-	// return v2
-
 	var v C.JSValue
 	switch valueType := value.(type) {
 	case Value:
@@ -450,10 +246,13 @@ func (ctx *Context) JsToGoValue(value interface{}) interface{} {
 			return ctx.JsFunction(v)
 		} else if C.JS_IsArray(ctx.c, v) == 1 {
 			arr := ctx.Value(v)
-			len := arr.Length()
-			var values = make([]interface{}, len)
+			length := arr.Length()
+			if length < 0 || length > 1<<20 {
+				return nil
+			}
+			var values = make([]interface{}, length)
 
-			for i := 0; i < int(len); i++ {
+			for i := 0; i < int(length); i++ {
 				val := C.JS_GetPropertyUint32(ctx.c, arr.c, C.uint32_t(uint(i)))
 				ret := ctx.JsToGoValue(val)
 
@@ -1467,8 +1266,13 @@ func (r *Writer) Read(buf []byte) (int, error) {
 				if errs == nil && pending != nil {
 					r.pending = append(r.pending[:0], pending...)
 				} else if val.IsString() {
-					pending = []byte(val.ToString())
-					r.pending = append(r.pending[:0], pending...)
+					text, strErr := val.ToString()
+					if strErr != nil {
+						err = strErr
+					} else {
+						pending = []byte(text)
+						r.pending = append(r.pending[:0], pending...)
+					}
 				} else if val.IsObject() {
 					done, ok := val.Get("done").(bool)
 					if ok {

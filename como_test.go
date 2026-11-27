@@ -267,8 +267,9 @@ func TestAsyncCatch(t *testing.T) {
 
 	Loop(func() {
 		val := global.GetValue("ret")
-		if val.ToString() != "Error: error in async" {
-			t.Errorf("expected error in async, got %s", val)
+		text, err := val.ToString()
+		if err != nil || text != "Error: error in async" {
+			t.Errorf("expected error in async, got %s %v", text, err)
 		}
 
 		val.Free()
@@ -738,5 +739,43 @@ func TestExecutionTimeoutReachesHost(t *testing.T) {
 	}
 	if !errors.Is(err, runtime.ErrExecutionTimeout) && !strings.Contains(err.Error(), "interrupted") {
 		t.Fatalf("timeout got %v", err)
+	}
+}
+
+func TestValueOwnership(t *testing.T) {
+	run, ctx := core.Como("")
+	err := run(func() {
+		bad, err := ctx.EvalFile("to-string.js", `({ toString() { throw new TypeError("bad toString") } })`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = bad.ToString()
+		if err == nil || !strings.Contains(err.Error(), "bad toString") {
+			t.Fatalf("toString error = %v", err)
+		}
+		bad.Free()
+
+		small, err := ctx.EvalFile("small.js", `[1, 2, 3]`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ctx.JsToGoValue(small)
+		nums, ok := got.([]interface{})
+		if !ok || len(nums) != 3 {
+			t.Fatalf("array = %#v", got)
+		}
+		small.Free()
+
+		fn, err := ctx.EvalFunction("zero.js", `() => 7`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fn.Call(); got != int64(7) {
+			t.Fatalf("zero-arg call = %#v", got)
+		}
+		fn.Free()
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

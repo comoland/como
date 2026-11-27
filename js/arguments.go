@@ -45,6 +45,7 @@ func (a *Arguments) Add(args ...interface{}) Arguments {
 func (a *Arguments) Append(arg interface{}) Arguments {
 	val := a.Ctx.goToJSValue(arg)
 	a.argv = append(a.argv, val)
+	a.argc = len(a.argv)
 	return *a
 }
 
@@ -351,6 +352,9 @@ func (args Arguments) Slice(low int, high int) Arguments {
 }
 
 func (args Arguments) toCArgs() (C.JSValue, C.int, *C.JSValueConst) {
+	if len(args.argv) == 0 {
+		return args.This.c, 0, nil
+	}
 	cArgs := (*C.JSValueConst)(unsafe.Pointer(&args.argv[0]))
 	return args.This.c, C.int(len(args.argv)), cArgs
 }
