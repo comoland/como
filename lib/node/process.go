@@ -16,6 +16,10 @@ func ExitCode() int {
 	return processExitCode
 }
 
+func SetExitCode(code int) {
+	processExitCode = code
+}
+
 func registerProcess(ctx *js.Context) {
 	mod := ctx.NewModule("node:process.go")
 
