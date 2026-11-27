@@ -505,7 +505,7 @@ func registerFS(ctx *js.Context) {
 			return ctx.Throw("TypeError: First argument to rmdir must be a string")
 		}
 		return ctx.Async(func(async js.Promise) {
-			err := os.RemoveAll(path)
+			err := os.Remove(path)
 			if err != nil {
 				async.Reject(err.Error())
 				return
