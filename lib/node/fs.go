@@ -996,6 +996,9 @@ func registerFS(ctx *js.Context) {
 		}
 
 		filepath.Walk(pathArg, func(path string, info os.FileInfo, err error) error {
+			if err != nil {
+				return nil
+			}
 			if info.IsDir() {
 				watcher.Add(path)
 			}
@@ -1034,14 +1037,20 @@ func registerFS(ctx *js.Context) {
 					}
 
 					lastEventTime[ev.Name] = time.Now()
-					cbArgs := ctx.NewArguments(ev.Op.String(), ev.Name)
-					_ = cb.Call(cbArgs)
+					eventType := ev.Op.String()
+					name := ev.Name
+					ctx.Channel <- func() {
+						_ = cb.Invoke(eventType, name)
+					}
 				case err, ok := <-watcher.Errors:
 					if !ok {
 						return
 					}
 
-					_ = cb.Call(err.Error())
+					message := err.Error()
+					ctx.Channel <- func() {
+						_ = cb.Invoke(message)
+					}
 				}
 			}
 		}()

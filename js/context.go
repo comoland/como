@@ -1319,6 +1319,24 @@ func (w *Writer) Call(arg interface{}) *Error {
 	return nil
 }
 
+// Invoke calls the callback on the current thread. The caller must already be on the JS thread.
+func (w *Writer) Invoke(args ...interface{}) *Error {
+	if w == nil || w.closed {
+		return &Error{Cause: "write after close"}
+	}
+
+	ret := w.cb.SafeCall(args...)
+	if w.ctx.IsException(ret) {
+		stackErr := w.ctx.GetStackError()
+		if stackErr != nil {
+			return stackErr
+		}
+		return &Error{Cause: "unknow error", Stack: ""}
+	}
+	w.ret = ret
+	return nil
+}
+
 func (w *Writer) CallAsync(arg interface{}) *Error {
 	ctx := w.ctx
 	if w.closed == true {
