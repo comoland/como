@@ -35,5 +35,14 @@ func Register(ctx *js.Context) {
 	node.Register(ctx)
 	std.Register(ctx)
 	web.Register(ctx)
-	como.Register(ctx)
+	como.Register(ctx, NewContext)
+}
+
+// NewContext creates a runtime with all lib modules registered.
+func NewContext() *js.Context {
+	rt := js.NewRuntime()
+	rt.SetCanBlock(true)
+	ctx := rt.NewContext()
+	Register(ctx)
+	return ctx
 }

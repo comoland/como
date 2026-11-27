@@ -9,11 +9,7 @@ import (
 
 func ComoContext() *js.Context {
 	runtime.LockOSThread()
-	var rt = js.NewRuntime()
-	rt.SetCanBlock(true)
-	ctx := rt.NewContext()
-	lib.Register(ctx)
-	return ctx
+	return lib.NewContext()
 }
 
 func Como(filename string) (func(func()), *js.Context) {

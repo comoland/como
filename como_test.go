@@ -580,22 +580,49 @@ func TestFinalizers(t *testing.T) {
 	}
 }
 
-// func TestJs(t *testing.T) {
-// 	numBefore := runtime.NumGoroutine()
-// 	// Loop, ctx := core.Como("./test/units/workers.ts")
-// 	Loop, ctx := core.Como("./test/load.js")
+// Native modules registered by the host on the main context are available in workers.
+func TestWorkerInheritsNativeModules(t *testing.T) {
+	Loop, ctx := core.Como("")
 
-// 	m := ctx.NewModule("dump.go")
-// 	m.Export("call", func(args js.Arguments) interface{} {
-// 		arg := args.Get(0)
-// 		return arg
-// 	})
+	m := ctx.NewModule("dump.go")
+	m.Export("call", func(args js.Arguments) interface{} {
+		return args.Get(0)
+	})
 
-// 	Loop(func() {
-// 		numAfter := runtime.NumGoroutine()
-// 		fmt.Println(" =====> ", numBefore, numAfter)
-// 	})
-// }
+	ctx.Ref()
+	ctx.Eval(`
+		(async () => {
+			await import("main");
+			const worker = Como.createWorker(async (arg) => {
+				const { call } = await import("dump.go");
+				return call(arg);
+			});
+
+			try {
+				globalThis.result = await worker.exec(10);
+			} catch (err) {
+				globalThis.result = err.message;
+			}
+
+			worker.terminate();
+			globalThis.done();
+		})()
+	`)
+
+	global := ctx.GlobalObject()
+	global.SetFunction("done", func(args js.Arguments) interface{} {
+		ctx.UnRef()
+		return nil
+	})
+
+	Loop(func() {
+		defer global.Free()
+		result := global.Get("result")
+		if result != int64(10) {
+			t.Errorf("expected worker to call dump.go and return 10, got %v", result)
+		}
+	})
+}
 
 // func TestAwait(t *testing.T) {
 // 	runs := 0

@@ -105,6 +105,11 @@ func (ctx *Context) RegisterWorkerModules(wCtx *Context) {
 	defer ctx.Unlock()
 
 	for name, module := range ctx.modules {
+		// modules the worker registered itself are bound to its own context
+		if _, ok := wCtx.modules[name]; ok {
+			continue
+		}
+
 		wModule := wCtx.NewModule(name)
 		for name, value := range module.exportList {
 			wModule.Export(name, value)

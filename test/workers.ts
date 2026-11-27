@@ -278,7 +278,7 @@ test('nested workers', async () => {
 });
 
 test('graceful exit', async () => {
-    Como.worker2(`
+    Como.worker(`
         setTimeout(() => {
             throw new Error("should exit gracefully")
         }, 1000)
@@ -286,13 +286,13 @@ test('graceful exit', async () => {
         () => {},
         {
             isCode: true,
-            filename: 'worker2.js'
+            filename: 'worker.js'
         }
     );
 });
 
 test('multiple terminate should not lock', async () => {
-    const worker = Como.worker2(`
+    const worker = Como.worker(`
         globalThis.onmessage = () => {
             postMessage(1)
         }
@@ -302,7 +302,7 @@ test('multiple terminate should not lock', async () => {
         },
         {
             isCode: true,
-            filename: 'worker2.js'
+            filename: 'worker.js'
         }
     );
 
@@ -312,7 +312,7 @@ test('multiple terminate should not lock', async () => {
 });
 
 test('throw inside a worker should not terminate main process', async () => {
-    const worker = Como.worker2(`
+    const worker = Como.worker(`
         throw new Error("error from worker")
     `,
         () => {
@@ -320,7 +320,7 @@ test('throw inside a worker should not terminate main process', async () => {
         },
         {
             isCode: true,
-            filename: 'worker2.js'
+            filename: 'worker.js'
         }
     );
 });

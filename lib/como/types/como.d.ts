@@ -84,27 +84,56 @@ declare namespace Como {
         ) => void | Promise<void>;
     };
 
+    export interface WorkerOptions {
+        /** `script` is source code instead of a file path */
+        isCode?: boolean;
+        /** Name (and import base) of an inline script, usually the caller file */
+        filename?: string;
+    }
+
+    export interface WorkerHandle {
+        /** Sends a message to the worker's `onmessage`. Functions cannot be sent. */
+        postMessage: (message: unknown) => void;
+        /** Stops the worker. Safe to call more than once. */
+        terminate: () => void;
+    }
+
+    /**
+     * Starts a worker on its own thread. The worker script talks back with the global
+     * `postMessage` and receives messages with the global `onmessage`. It exits when
+     * it has no `onmessage` handler and nothing is pending, or when terminated.
+     */
     export function worker(
-        worker: string,
-        cb: (arg: any) => void
+        script: string,
+        onMessage: (message: any) => void,
+        options?: WorkerOptions
+    ): WorkerHandle;
+
+    /**
+     * Runs `cb` in a pool of workers. `cb` is serialized, so it cannot use
+     * variables from its surrounding scope.
+     */
+    export function createWorker<T, R>(
+        cb: (arg: T) => Promise<R> | R,
+        options?: { pool?: number }
     ): {
-        postMessage: (arg: any) => void;
+        exec: (arg: T) => Promise<R>;
         terminate: () => void;
     };
 
-    export function postMessage(arg: any): void;
+    /** Runs `cb` once in a new worker and resolves with its result. */
+    export function asyncWorker<R>(cb: (arg?: unknown) => Promise<R> | R): Promise<R>;
 
-    export function onMessage(arg: (arg: any) => void): void;
-
-    export function createWorker<T extends any[], R extends any>(
-        cb: (...arg: T) => Promise<R> | R,
-        opt?: { pool?: number }
-    ): {
-        exec: <E extends any = R>(...arg: T) => Promise<E>;
-        terminate: () => void;
-    };
-
-    export function asyncWorker<T extends any[], R extends any>(cb: (...arg: T) => Promise<R> | R): Promise<R>;
+    /**
+     * Globals inside a worker script (`globalThis as Como.WorkerScope`). Declared as an
+     * interface because `postMessage` and `onmessage` already exist in the DOM lib types.
+     */
+    export interface WorkerScope {
+        /** Sends a message to the `onMessage` callback of `worker` */
+        postMessage: (message: unknown) => void;
+        /** Receives messages sent with `WorkerHandle.postMessage` */
+        onmessage: ((message: any) => void) | null;
+    }
 
     export const process: {
         suspense(fn: (done: Function) => void): void;

@@ -8,7 +8,9 @@ import (
 	"github.com/comoland/como/js"
 )
 
-func Register(ctx *js.Context) {
+// Register installs the como modules. newContext creates a fully initialized
+// context for each worker.
+func Register(ctx *js.Context, newContext func() *js.Context) {
 	path := comoPathImpl(ctx)
 	var defaults = map[string]any{
 		"path": path,
@@ -144,4 +146,5 @@ func Register(ctx *js.Context) {
 	registerSQLite(ctx)
 	registerMock(ctx)
 	registerSandbox(ctx)
+	registerWorker(ctx, newContext)
 }

@@ -189,8 +189,11 @@ func (ctx *Context) ThrowStackError() {
 	fmt.Println(val.String())
 	fmt.Println(stackError)
 
-	// ctx.Throw(val)
-	// ctx.Terminate()
+	if ctx.IsWorker {
+		ctx.Terminate()
+		return
+	}
+
 	os.Exit(3)
 }
 

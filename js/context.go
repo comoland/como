@@ -77,6 +77,10 @@ type Context struct {
 	//  }
 	InitWorkerContext func(ctx *Context, filename string)
 
+	// IsWorker is set on worker runtimes. An uncaught error then terminates
+	// this context only, instead of exiting the whole process.
+	IsWorker bool
+
 	// Channel: go -> js communication channel
 	// used to send go values to js context, interface{}
 	// will be converted to js values
