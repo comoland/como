@@ -25,13 +25,21 @@ func readUserIP2(r *http.Request) string {
 	return IPAddress
 }
 
+type nopFlusher struct{}
+
+func (nopFlusher) Flush() {}
+
 func initHTTP(ctx *js.Context) {
 	var err error
 
 	p := ctx.NewModule("std::server2.go")
 	p.Export("http", func(args js.Arguments) any {
+		port, ok := args.Get(0).(string)
+		if !ok {
+			return ctx.Throw("TypeError: listen address must be a string")
+		}
+
 		ctx.Ref()
-		port := args.Get(0).(string)
 		fn := args.GetValue(1).Dup()
 
 		mux := http.NewServeMux()
@@ -40,7 +48,7 @@ func initHTTP(ctx *js.Context) {
 			mx.Lock()
 			flusher, ok := w.(http.Flusher)
 			if !ok {
-				panic("no flusher")
+				flusher = nopFlusher{}
 			}
 
 			resEnded := false
@@ -400,7 +408,7 @@ func initHTTP(ctx *js.Context) {
 					case string:
 						w.Write([]byte(val))
 					default:
-						panic("stream accepts buffer or string only")
+						return ctx.Throw("TypeError: stream accepts buffer or string only")
 					}
 
 					defer flusher.Flush()
