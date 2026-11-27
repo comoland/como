@@ -3,13 +3,18 @@ package main
 import (
 	"bytes"
 	"embed"
+	"encoding/json"
 	"errors"
+	"io/fs"
+	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/comoland/como/core"
 	"github.com/comoland/como/js"
+	"github.com/comoland/como/lib/node"
 	"github.com/comoland/como/runtime"
 )
 
@@ -801,5 +806,53 @@ func TestPromiseSettleOnce(t *testing.T) {
 	}
 	if err := ctx.Loop(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// testNatives registers extra host functions before a script in tests/ runs.
+// The key is the file name without ".test.ts".
+var testNatives = map[string]func(*js.Context){}
+
+func TestTypeScript(t *testing.T) {
+	var files []string
+	err := filepath.WalkDir("tests", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".test.ts") {
+			return nil
+		}
+		files = append(files, path)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(files)
+
+	for _, file := range files {
+		file := file
+		name := strings.TrimSuffix(filepath.Base(file), ".test.ts")
+		t.Run(name, func(t *testing.T) {
+			node.SetExitCode(0)
+			abs, err := filepath.Abs(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := json.Marshal(abs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run, ctx := core.ComoStr(name, "await import(\"main\");\nawait import("+string(encoded)+");\n")
+			if setup, ok := testNatives[name]; ok {
+				setup(ctx)
+			}
+			if err := run(func() {}); err != nil {
+				t.Fatal(err)
+			}
+			if code := node.ExitCode(); code != 0 {
+				t.Fatalf("%s failed with exit code %d", file, code)
+			}
+		})
 	}
 }
