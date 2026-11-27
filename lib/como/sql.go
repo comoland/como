@@ -228,7 +228,7 @@ func registerSQLite(ctx *js.Context) {
 					}
 				}
 
-				result, err := db.Exec(stmt, bindValues...)
+				result, err := tx.Exec(stmt, bindValues...)
 				if err != nil {
 					return map[string]interface{}{
 						"lastInsertId": 0,
