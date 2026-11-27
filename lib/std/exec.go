@@ -3,6 +3,7 @@ package std
 import (
 	_ "embed"
 	"fmt"
+	"math"
 	"os/exec"
 	"strings"
 	"sync"
@@ -181,6 +182,11 @@ func registerExec(ctx *js.Context) {
 
 	mod.Exports(exp)
 	mod.Export("default", exp)
+
+	// Returns a value encoding/json rejects, so tests can hit GoToJSValue's fallback.
+	mod.Export("unsupported", func(args js.Arguments) interface{} {
+		return struct{ N float64 }{N: math.NaN()}
+	})
 }
 
 // isValidEnvName checks if an environment variable name is safe.

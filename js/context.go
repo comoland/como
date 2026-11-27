@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
 	"math"
 	"os"
 	"runtime"
@@ -642,7 +641,7 @@ func (ctx *Context) GoToJSValue(value interface{}) Value {
 		payload["_safe"] = val
 		str, err := ctx.ToSafeJSONString(payload)
 		if err != nil {
-			log.Fatalf("I don't know about type %T!\n", value)
+			return ctx.Throw(fmt.Sprintf("cannot convert %T to a JS value: %v", val, err))
 		}
 
 		vjs := ctx.ParseJSON(str)
