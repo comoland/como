@@ -2,8 +2,8 @@ package main
 
 import (
 	"embed"
+	"encoding/json"
 	"flag"
-	"fmt"
 
 	"github.com/comoland/como/core"
 )
@@ -12,17 +12,22 @@ import (
 var files embed.FS
 
 func main() {
-	flag.Bool("check", false, "check type")
 	flag.Parse()
 	filename := flag.Arg(0)
-	Loop, _ := core.ComoStr("runner", fmt.Sprintf(`
+	encoded, err := json.Marshal(filename)
+	if err != nil {
+		panic(err)
+	}
+
+	Loop, _ := core.ComoStr("runner", `
 		const { handleError } = await import("main");
 		try {
-			await import("%s");
+			await import(`+string(encoded)+`);
 		} catch (e) {
 		 	await handleError(e)
+			process.exit(1)
 		}
-	`, filename))
+	`)
 
 	// em := ctx.Embedder(files)
 	// em.SetModulesLib("public")
