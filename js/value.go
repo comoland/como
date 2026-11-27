@@ -201,14 +201,28 @@ func (v Value) ToString() string {
 
 func (val Value) GetUnsafeBuffer() ([]byte, error) {
 	if val.IsObject() {
-		buf, ok := val.Get("buffer").([]byte)
-		if !ok {
-			buf, isBuf := val.ToGo().([]byte)
-			if !isBuf {
-				return nil, &Error{Cause: "not a buffer"}
-			}
+		ctx := val.ctx
+		namePtr := C.CString("buffer")
+		defer C.free(unsafe.Pointer(namePtr))
+		jsVal := C.JS_GetPropertyStr(ctx.c, val.c, namePtr)
+		defer ctx.FreeValue(jsVal)
 
-			return buf, nil
+		if C.JS_IsNull(jsVal) == 0 && C.JS_IsUndefined(jsVal) == 0 {
+			length := C.size_t(0)
+			buf := C.JS_GetArrayBuffer(ctx.c, &length, jsVal)
+			if buf != nil {
+				n := int(length)
+				if n == 0 {
+					return []byte{}, nil
+				}
+				// The JS object still owns this memory. Callers must not keep the slice after the value is freed.
+				return unsafe.Slice((*byte)(unsafe.Pointer(buf)), n), nil
+			}
+		}
+
+		buf, isBuf := val.ToGo().([]byte)
+		if !isBuf {
+			return nil, &Error{Cause: "not a buffer"}
 		}
 
 		return buf, nil

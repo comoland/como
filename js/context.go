@@ -407,11 +407,10 @@ func (ctx *Context) JsToGoValue(value interface{}) interface{} {
 		len := C.size_t(0)
 		buf := C.JS_GetArrayBuffer(ctx.c, &len, v)
 		if buf != nil {
-			// b := unsafe.Slice(buf, len)
-			b := (*[1 << 30]byte)(unsafe.Pointer(buf))[:len:len]
-			// var s = make([]byte, len)
-			// copy(s, b)
-			return b
+			n := int(len)
+			s := make([]byte, n)
+			copy(s, unsafe.Slice((*byte)(unsafe.Pointer(buf)), n))
+			return s
 		}
 		// Check if it's a TypedArray (Uint8Array, etc.)
 		var byteOffset, byteLength, bytesPerElement C.size_t
@@ -430,8 +429,11 @@ func (ctx *Context) JsToGoValue(value interface{}) interface{} {
 						end = int(bufLen)
 					}
 					if start >= 0 && start < end {
-						b := (*[1 << 30]byte)(unsafe.Pointer(bufPtr))[start:end:end]
-						return b
+						n := end - start
+						s := make([]byte, n)
+						base := unsafe.Slice((*byte)(unsafe.Pointer(bufPtr)), int(bufLen))
+						copy(s, base[start:end])
+						return s
 					}
 				}
 			} else {
