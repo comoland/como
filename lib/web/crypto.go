@@ -27,6 +27,18 @@ type CryptoBackend struct {
 	ctx *js.Context
 }
 
+func wholeInt(v interface{}) (int, bool) {
+	switch n := v.(type) {
+	case int64:
+		return int(n), true
+	case float64:
+		if n == float64(int64(n)) {
+			return int(n), true
+		}
+	}
+	return 0, false
+}
+
 // NewCryptoBackend creates a new crypto backend
 func NewCryptoBackend(ctx *js.Context) *CryptoBackend {
 	return &CryptoBackend{ctx: ctx}
@@ -40,8 +52,11 @@ func (cb *CryptoBackend) GenerateKey(algorithm string, extractable bool, keyUsag
 			return nil, fmt.Errorf("algorithm argument must be an object: %s", obj)
 		}
 
-		bit := obj.Get("modulusLength").(int64)
-		return cb.generateRSAKey(int(bit), extractable, keyUsages)
+		bit, ok := wholeInt(obj.Get("modulusLength"))
+		if !ok {
+			return nil, fmt.Errorf("modulusLength must be an integer")
+		}
+		return cb.generateRSAKey(bit, extractable, keyUsages)
 	case "ECDSA":
 		return cb.generateECDSAKey(elliptic.P256(), extractable, keyUsages)
 	case "AES-GCM", "AES-CBC", "AES-CTR":
