@@ -70,8 +70,11 @@ func registerProcess(ctx *js.Context) {
 	mod.Export("env", func(args js.Arguments) interface{} {
 		transaction := ctx.Object()
 		for _, e := range os.Environ() {
-			pair := strings.Split(e, "=")
-			transaction.Set(pair[0], pair[1])
+			key, value, ok := strings.Cut(e, "=")
+			if !ok {
+				continue
+			}
+			transaction.Set(key, value)
 		}
 
 		return transaction
