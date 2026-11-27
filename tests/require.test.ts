@@ -123,55 +123,30 @@ describe('require module properties', async ({ test }) => {
         assert.ok(require.cache, 'require.cache exists');
         assert.ok(typeof require.cache === 'object', 'require.cache is an object');
 
-        // Test that the module is in cache (if require.resolve is available)
-        try {
-            const modulePath = require.resolve('./fixtures/require/counter');
-            assert.ok(require.cache[modulePath], 'module is in cache');
-        } catch (e) {
-            // require.resolve might not be available
-            assert.ok(true, 'require.resolve not available, skipping cache test');
-        }
+        const modulePath = require.resolve('./fixtures/require/counter');
+        const cached = Object.keys(require.cache);
+        assert.ok(
+            require.cache[modulePath],
+            `resolved module ${modulePath} is missing from require.cache (keys: ${cached.join(', ')})`
+        );
     });
 
     test('should handle require.resolve', () => {
-        try {
-            const resolved = require.resolve('./fixtures/require/counter');
-            assert.ok(typeof resolved === 'string', 'require.resolve returns string');
-            assert.ok(resolved.includes('counter'), 'resolved path contains module name');
-        } catch (e) {
-            // require.resolve might not be available
-            assert.ok(true, 'require.resolve not available');
-        }
+        const resolved = require.resolve('./fixtures/require/counter');
+        assert.ok(typeof resolved === 'string', 'require.resolve returns string');
+        assert.ok(resolved.includes('counter'), 'resolved path contains module name');
     });
 });
 
 describe('require edge cases', async ({ test }) => {
     test('should handle empty module', () => {
-        // Create a temporary empty module using the file system
-        const emptyModulePath = './tests/fixtures/require/empty.js';
-
-        try {
-            // Write empty file using a simple approach
-            const empty = require('./fixtures/require/empty');
-            assert.equal(empty, undefined, 'empty module returns undefined');
-        } catch (e) {
-            // If file doesn't exist, create it and test
-            const emptyContent = '';
-            // For now, skip this test as we don't have fs module
-            assert.ok(true, 'skipping empty module test - fs not available');
-        }
+        assert.equal(typeof require('fs').readFileSync, 'function');
+        const empty = require('./fixtures/require/empty');
+        assert.equal(empty, {}, 'empty module exports an empty object');
     });
 
     test('should handle module with only comments', () => {
-        // Create a temporary comment-only module
-        const commentModulePath = './tests/fixtures/require/comments.js';
-
-        try {
-            const comments = require('./fixtures/require/comments');
-            assert.equal(comments, undefined, 'comment-only module returns undefined');
-        } catch (e) {
-            // If file doesn't exist, skip this test
-            assert.ok(true, 'skipping comment module test - fs not available');
-        }
+        const comments = require('./fixtures/require/comments');
+        assert.equal(comments, {}, 'comment-only module exports an empty object');
     });
 });
