@@ -80,6 +80,32 @@ describe('std:exec - Security', async ({ test }) => {
         );
     });
 
+    test('an allowlisted name does not match a path with that basename', async () => {
+        exec.configure(['ls']);
+        try {
+            await assert.throws(
+                () => {
+                    exec.command('/tmp/evil/ls', []);
+                },
+                (err: any) => err.message?.includes('not allowed')
+            );
+            const cmd = exec.command('ls', []);
+            assert.equal(typeof cmd.run, 'function');
+        } finally {
+            exec.configure([]);
+        }
+    });
+
+    test('env entries need a name before =', async () => {
+        const cmd = exec.command('ls', []);
+        await assert.throws(
+            () => {
+                cmd.env(['=x']);
+            },
+            (err: any) => err.message?.includes('TypeError')
+        );
+    });
+
     test('should execute safe command', async () => {
         const cmd = exec.command('echo', ['security', 'test']);
         assert.ok(

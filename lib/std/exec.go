@@ -56,15 +56,8 @@ func registerExec(ctx *js.Context) {
 		}
 
 		// SECURITY: Check against allowed commands whitelist if configured
-		if len(execConfig.AllowedCommands) > 0 {
-			// Extract the base command name (handle paths like /usr/bin/ls)
-			base := command
-			if idx := strings.LastIndex(command, "/"); idx != -1 {
-				base = command[idx+1:]
-			}
-			if !execConfig.AllowedCommands[base] {
-				return ctx.Throw(fmt.Sprintf("Command not allowed: '%s'. Allowed: %v", command, getMapKeys(execConfig.AllowedCommands)))
-			}
+		if len(execConfig.AllowedCommands) > 0 && !commandAllowed(command) {
+			return ctx.Throw(fmt.Sprintf("Command not allowed: '%s'. Allowed: %v", command, getMapKeys(execConfig.AllowedCommands)))
 		}
 
 		var cmdArgs []string
@@ -87,11 +80,13 @@ func registerExec(ctx *js.Context) {
 			// SECURITY: Validate environment variable names
 			// Prevents injection via crafted variable names
 			for _, envStr := range env {
-				if eqIdx := strings.Index(envStr, "="); eqIdx > 0 {
-					key := envStr[:eqIdx]
-					if !isValidEnvName(key) {
-						return ctx.Throw(fmt.Sprintf("Invalid environment variable name: '%s'", key))
-					}
+				eqIdx := strings.Index(envStr, "=")
+				if eqIdx <= 0 {
+					return ctx.Throw("TypeError: environment entry must be NAME=value")
+				}
+				key := envStr[:eqIdx]
+				if !isValidEnvName(key) {
+					return ctx.Throw(fmt.Sprintf("Invalid environment variable name: '%s'", key))
 				}
 			}
 
@@ -174,7 +169,11 @@ func registerExec(ctx *js.Context) {
 		}
 
 		methods["info"] = func(args js.Arguments) interface{} {
-			return cmd
+			return map[string]interface{}{
+				"path": cmd.Path,
+				"args": cmd.Args,
+				"dir":  cmd.Dir,
+			}
 		}
 
 		return methods
@@ -182,6 +181,25 @@ func registerExec(ctx *js.Context) {
 
 	mod.Exports(exp)
 	mod.Export("default", exp)
+
+	mod.Export("configure", func(args js.Arguments) interface{} {
+		var names []string
+		if args.Len() > 0 {
+			if err := args.GetMap(0, &names); err != nil {
+				return ctx.Throw(err.Error())
+			}
+		}
+		if len(names) == 0 {
+			execConfig.AllowedCommands = nil
+			return nil
+		}
+		allowed := make(map[string]bool, len(names))
+		for _, name := range names {
+			allowed[name] = true
+		}
+		execConfig.AllowedCommands = allowed
+		return nil
+	})
 
 	// Returns a value encoding/json rejects, so tests can hit GoToJSValue's fallback.
 	mod.Export("unsupported", func(args js.Arguments) interface{} {
@@ -205,6 +223,20 @@ func isValidEnvName(name string) bool {
 		return false
 	}
 	return true
+}
+
+func commandAllowed(command string) bool {
+	if execConfig.AllowedCommands[command] {
+		return true
+	}
+	if strings.Contains(command, "/") {
+		return false
+	}
+	resolved, err := exec.LookPath(command)
+	if err != nil {
+		return false
+	}
+	return execConfig.AllowedCommands[resolved]
 }
 
 func getMapKeys(m map[string]bool) []string {
