@@ -782,9 +782,15 @@ func TestValueOwnership(t *testing.T) {
 
 func TestPromiseSettleOnce(t *testing.T) {
 	ctx := core.ComoContext()
-	ctx.Async(func(async js.Promise) {
+	boom := ctx.Async(func(async js.Promise) {
 		panic("boom")
 	})
+	global := ctx.GlobalObject()
+	defer global.Free()
+	global.Set("boom", boom.Promise.Dup())
+	if err := ctx.Eval(`globalThis.boom.catch(() => {})`); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 50; i++ {
 		n := i
 		ctx.Async(func(async js.Promise) {
