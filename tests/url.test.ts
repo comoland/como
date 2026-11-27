@@ -92,6 +92,11 @@ describe('URLSearchParams', async ({ test }) => {
         expect(params.toString()).toBe('a=2&m=3&z=1');
     });
 
+    test('toString keeps insertion order', ({ expect }) => {
+        expect(new URLSearchParams('b=2&a=1&b=3').toString()).toBe('b=2&a=1&b=3');
+        expect(new URLSearchParams({ q: 'a b' }).toString()).toBe('q=a+b');
+    });
+
     test('toString serializes to query string', ({ expect }) => {
         const params = new URLSearchParams({ foo: 'bar', baz: 'qux' });
         const str = params.toString();

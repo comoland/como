@@ -465,8 +465,8 @@ func registerURL(ctx *js.Context) {
 			return ""
 		}
 
-		// Build url.Values from pairs
-		values := url.Values{}
+		var encoded strings.Builder
+		first := true
 		for _, pairInterface := range pairsInterface {
 			pair, ok := pairInterface.([]interface{})
 			if !ok || len(pair) != 2 {
@@ -479,9 +479,15 @@ func registerURL(ctx *js.Context) {
 				continue
 			}
 
-			values.Add(key, val)
+			if !first {
+				encoded.WriteByte('&')
+			}
+			first = false
+			encoded.WriteString(url.QueryEscape(key))
+			encoded.WriteByte('=')
+			encoded.WriteString(url.QueryEscape(val))
 		}
 
-		return values.Encode()
+		return encoded.String()
 	})
 }
