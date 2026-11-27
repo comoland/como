@@ -526,6 +526,9 @@ func (cb *CryptoBackend) verifyRSA(key interface{}, signature, data []byte) (boo
 	hashed := h.Sum(nil)
 
 	err = rsa.VerifyPKCS1v15(&publicKey, crypto.SHA256, hashed, signature)
+	if err == rsa.ErrVerification {
+		return false, nil
+	}
 	return err == nil, err
 }
 
@@ -1021,11 +1024,11 @@ func registerCrypto(ctx *js.Context) {
 		}
 
 		return ctx.Async(func(async js.Promise) {
-			result, _ := backend.Verify(algorithm, key, signature, data)
-			// if err != nil {
-			// 	async.Reject(err.Error())
-			// 	return
-			// }
+			result, err := backend.Verify(algorithm, key, signature, data)
+			if err != nil {
+				async.Reject(err.Error())
+				return
+			}
 			async.Resolve(result)
 		})
 	})
