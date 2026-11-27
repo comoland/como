@@ -57,6 +57,37 @@ func (store *FileHandleStore) closeHandle(id string) error {
 	return file.Close()
 }
 
+// Borrowed descriptors stay open until fs.close. Each fd keeps one *os.File so its
+// finalizer does not run and close the caller's descriptor.
+var (
+	borrowedMu    sync.Mutex
+	borrowedFiles = map[uintptr]*os.File{}
+)
+
+func borrowFile(fd uintptr) (*os.File, error) {
+	borrowedMu.Lock()
+	defer borrowedMu.Unlock()
+	if file, ok := borrowedFiles[fd]; ok {
+		return file, nil
+	}
+	file := os.NewFile(fd, "")
+	if file == nil {
+		return nil, fmt.Errorf("EBADF: Bad file descriptor")
+	}
+	borrowedFiles[fd] = file
+	return file, nil
+}
+
+func takeBorrowed(fd uintptr) (*os.File, bool) {
+	borrowedMu.Lock()
+	defer borrowedMu.Unlock()
+	file, ok := borrowedFiles[fd]
+	if ok {
+		delete(borrowedFiles, fd)
+	}
+	return file, ok
+}
+
 // getFileFromArg gets *os.File from either a string (handle ID) or int64 (raw fd)
 func getFileFromArg(ctx *js.Context, arg interface{}) (*os.File, error) {
 	// Check if it's a string (handle ID)
@@ -70,11 +101,7 @@ func getFileFromArg(ctx *js.Context, arg interface{}) (*os.File, error) {
 
 	// Check if it's a number (raw file descriptor)
 	if fd, ok := arg.(int64); ok {
-		file := os.NewFile(uintptr(fd), "")
-		if file == nil {
-			return nil, fmt.Errorf("EBADF: Bad file descriptor")
-		}
-		return file, nil
+		return borrowFile(uintptr(fd))
 	}
 
 	// Invalid type
@@ -764,6 +791,15 @@ func registerFS(ctx *js.Context) {
 			return ctx.Throw("TypeError: First argument to close must be a number")
 		}
 		return ctx.Async(func(async js.Promise) {
+			if file, ok := takeBorrowed(uintptr(fd)); ok {
+				err := file.Close()
+				if err != nil {
+					async.Reject(err.Error())
+					return
+				}
+				async.Resolve(nil)
+				return
+			}
 			err := syscall.Close(int(fd))
 			if err != nil {
 				async.Reject(err.Error())
@@ -1216,47 +1252,51 @@ func registerFS(ctx *js.Context) {
 			return ctx.Throw("TypeError: Second argument to readv must be an array of Buffers")
 		}
 
+		length := int(buffersValue.Length())
+		chunks := make([][]byte, length)
+		held := make([]interface{}, length)
+		for i := 0; i < length; i++ {
+			bufValue := buffersValue.GetInt(uint(i))
+			tempArgs := ctx.NewArguments(bufValue)
+			data, err := tempArgs.GetTypedArray(0)
+			if err != nil {
+				return ctx.Throw(err.Error())
+			}
+			chunks[i] = data
+			held[i] = bufValue
+		}
+
 		return ctx.Async(func(async js.Promise) {
-			file := os.NewFile(uintptr(fd), "")
-			if file == nil {
-				async.Reject("EBADF: Bad file descriptor")
+			file, err := borrowFile(uintptr(fd))
+			if err != nil {
+				async.Reject(err.Error())
 				return
 			}
 
-			// Read each buffer sequentially
-			length := buffersValue.Length()
-			results := make([]map[string]interface{}, length)
+			counts := make([]int, length)
 			totalBytes := 0
-
-			for i := 0; i < int(length); i++ {
-				bufValue := buffersValue.GetInt(uint(i))
-				// Create temporary arguments to get typed array
-				tempArgs := ctx.NewArguments(bufValue)
-				bufData, err := tempArgs.GetTypedArray(0)
-				if err != nil {
-					async.Reject(err.Error())
-					return
-				}
-
-				n, err := file.Read(bufData)
+			for i := 0; i < length; i++ {
+				n, err := file.Read(chunks[i])
 				if err != nil && err != io.EOF {
 					async.Reject(err.Error())
 					return
 				}
-
+				counts[i] = n
 				totalBytes += n
-				results[i] = map[string]interface{}{
-					"bytesRead": n,
-					"buffer":    bufValue,
-				}
 			}
 
-			result := ctx.Object()
-			result.Set("bytesRead", totalBytes)
-			result.Set("buffers", results)
-
 			async.Resolve(func() interface{} {
-				return result
+				results := make([]map[string]interface{}, length)
+				for i := 0; i < length; i++ {
+					results[i] = map[string]interface{}{
+						"bytesRead": counts[i],
+						"buffer":    held[i],
+					}
+				}
+				return map[string]interface{}{
+					"bytesRead": totalBytes,
+					"buffers":   results,
+				}
 			})
 		})
 	})
@@ -1275,41 +1315,39 @@ func registerFS(ctx *js.Context) {
 			return ctx.Throw("TypeError: Second argument to writev must be an array of Buffers")
 		}
 
+		length := int(buffersValue.Length())
+		chunks := make([][]byte, length)
+		for i := 0; i < length; i++ {
+			bufValue := buffersValue.GetInt(uint(i))
+			tempArgs := ctx.NewArguments(bufValue)
+			data, err := tempArgs.GetTypedArray(0)
+			if err != nil {
+				return ctx.Throw(err.Error())
+			}
+			chunks[i] = data
+		}
+
 		return ctx.Async(func(async js.Promise) {
-			file := os.NewFile(uintptr(fd), "")
-			if file == nil {
-				async.Reject("EBADF: Bad file descriptor")
+			file, err := borrowFile(uintptr(fd))
+			if err != nil {
+				async.Reject(err.Error())
 				return
 			}
 
-			// Write each buffer sequentially
-			length := buffersValue.Length()
 			totalBytes := 0
-
-			for i := 0; i < int(length); i++ {
-				bufValue := buffersValue.GetInt(uint(i))
-				// Create temporary arguments to get typed array
-				tempArgs := ctx.NewArguments(bufValue)
-				bufData, err := tempArgs.GetTypedArray(0)
+			for i := 0; i < length; i++ {
+				n, err := file.Write(chunks[i])
 				if err != nil {
 					async.Reject(err.Error())
 					return
 				}
-
-				n, err := file.Write(bufData)
-				if err != nil {
-					async.Reject(err.Error())
-					return
-				}
-
 				totalBytes += n
 			}
 
-			result := ctx.Object()
-			result.Set("bytesWritten", totalBytes)
-
 			async.Resolve(func() interface{} {
-				return result
+				return map[string]interface{}{
+					"bytesWritten": totalBytes,
+				}
 			})
 		})
 	})
