@@ -196,6 +196,7 @@ function printFinalSummary() {
 
     if (failedTests.length > 0) {
         write(colors.red('Tests failed!\n\n'));
+        process.exitCode = 1;
     } else {
         write(colors.green('All tests passed!\n\n'));
     }

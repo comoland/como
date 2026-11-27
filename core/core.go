@@ -1,10 +1,12 @@
 package core
 
 import (
+	"os"
 	"runtime"
 
 	"github.com/comoland/como/js"
 	"github.com/comoland/como/lib"
+	"github.com/comoland/como/lib/node"
 )
 
 func ComoContext() *js.Context {
@@ -25,6 +27,9 @@ func Como(filename string) (func(func()), *js.Context) {
 		defer func() {
 			fn()
 			ctx.Free()
+			if code := node.ExitCode(); code != 0 {
+				os.Exit(code)
+			}
 		}()
 	}, ctx
 }
@@ -42,6 +47,9 @@ func ComoStr(filename string, codeStr string) (func(func()), *js.Context) {
 		defer func() {
 			fn()
 			ctx.Free()
+			if code := node.ExitCode(); code != 0 {
+				os.Exit(code)
+			}
 		}()
 	}, ctx
 }

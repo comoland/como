@@ -10,8 +10,23 @@ import (
 	"github.com/comoland/como/js"
 )
 
+var processExitCode int
+
+func ExitCode() int {
+	return processExitCode
+}
+
 func registerProcess(ctx *js.Context) {
 	mod := ctx.NewModule("node:process.go")
+
+	mod.Export("set_exit_code", func(args js.Arguments) interface{} {
+		num, ok := args.GetNumber(0)
+		if !ok {
+			return ctx.Throw("TypeError: exit code must be an integer")
+		}
+		processExitCode = int(num)
+		return nil
+	})
 
 	mod.Export("exit", func(args js.Arguments) interface{} {
 		if args.Len() == 0 || args.GetValue(0).IsUndefined() {

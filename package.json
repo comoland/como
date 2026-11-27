@@ -30,7 +30,7 @@
     "whatwg-url": "^14.2.0"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "go run . ./scripts/run-tests.ts"
   },
   "repository": {
     "type": "git",
