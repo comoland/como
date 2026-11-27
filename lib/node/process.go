@@ -14,7 +14,16 @@ func registerProcess(ctx *js.Context) {
 	mod := ctx.NewModule("node:process.go")
 
 	mod.Export("exit", func(args js.Arguments) interface{} {
-		num := args.Get(0).(int64)
+		if args.Len() == 0 || args.GetValue(0).IsUndefined() {
+			os.Exit(0)
+			return nil
+		}
+
+		num, ok := args.GetNumber(0)
+		if !ok {
+			return ctx.Throw("TypeError: exit code must be an integer")
+		}
+
 		os.Exit(int(num))
 		return nil
 	})

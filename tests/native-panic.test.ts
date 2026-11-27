@@ -4,9 +4,8 @@ describe('native panic recovery', async ({ test }) => {
     test('a panic in a Go export is a catchable Error', () => {
         let caught: unknown;
         try {
-            // process.exit asserts int64; a string panics in the Go export.
-            // @ts-expect-error intentional bad argument
-            process.exit('x');
+            // registerAlias asserts string; a number panics in the Go export.
+            process.registerAlias(1 as unknown as string, 'x');
         } catch (e) {
             caught = e;
         }
@@ -17,8 +16,7 @@ describe('native panic recovery', async ({ test }) => {
 
     test('the script continues after a recovered panic', () => {
         try {
-            // @ts-expect-error intentional bad argument
-            process.exit('x');
+            process.registerAlias(1 as unknown as string, 'x');
         } catch {
             // recovered
         }
