@@ -199,6 +199,10 @@ func (runtime *JSRunTime) SetExecutionTimeout(timeout time.Duration) {
 	})
 }
 
+func (runtime *JSRunTime) HasExecutionTimeout() bool {
+	return runtime.executionTimeout != nil
+}
+
 func (runtime *JSRunTime) IsExecutionTimedOut() bool {
 	if runtime.executionTimeout == nil {
 		return false

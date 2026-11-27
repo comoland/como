@@ -122,7 +122,7 @@ func (v Value) CallArgs(args Arguments) interface{} {
 	var goRet = ctx.JsToGoValue(ret)
 	goVal, ok := goRet.(Value)
 	if ok && goVal.IsException() {
-		ctx.ThrowStackError()
+		return ctx.ScriptError()
 	}
 
 	return goRet
@@ -393,7 +393,7 @@ func (v Value) SetConstructor(name string, fn func(args Arguments) interface{}) 
 	v.Set(name, val)
 
 	args := ctx.NewArguments(v, name, val)
-	constructor := ctx.EvalFunction("<constructor>", `(obj, name, fn) => {
+	constructor, err := ctx.EvalFunction("<constructor>", `(obj, name, fn) => {
 		const _old = obj[name];
 		obj[name] = function (...init) {
 			const _this = this;
@@ -401,6 +401,9 @@ func (v Value) SetConstructor(name string, fn func(args Arguments) interface{}) 
 			return _this;
 		}
 	}`)
+	if err != nil {
+		return val
+	}
 
 	defer constructor.Free()
 	constructor.Call(args)
@@ -436,11 +439,16 @@ func (v Value) Error() error {
 	stack := v.GetValue("stack")
 	defer stack.Free()
 
-	if stack.IsUndefined() {
-		return &Error{Cause: cause}
+	name, _ := v.Get("name").(string)
+	if name == "" {
+		name = "Error"
 	}
 
-	return &Error{Cause: cause, Stack: stack.String()}
+	if stack.IsUndefined() {
+		return &Error{Name: name, Cause: cause}
+	}
+
+	return &Error{Name: name, Cause: cause, Stack: stack.String()}
 }
 
 func (v Value) promiseState() C.int {

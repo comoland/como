@@ -12,6 +12,12 @@ import (
 //go:embed main.js
 var main string
 
+func init() {
+	if len(main) == 0 {
+		panic("runtime prelude is empty")
+	}
+}
+
 // RuntimeOptions contains configuration options for the Como runtime
 type RuntimeOptions struct {
 	// Memory management
@@ -174,6 +180,9 @@ func (cr *ComoRuntime) SetExecutionTimeout(timeout time.Duration) error {
 		return ErrRuntimeClosed
 	}
 	cr.options.ExecutionTimeout = timeout
+	if timeout > 0 {
+		cr.rt.SetExecutionTimeout(timeout)
+	}
 	return nil
 }
 
@@ -199,7 +208,8 @@ func (cr *ComoRuntime) GetOptions() *RuntimeOptions {
 	return &options
 }
 
-// Evaluate evaluates JavaScript code and returns the result
+// Evaluate evaluates JavaScript code and returns the result.
+// A timeout interrupts QuickJS on this thread; the loop is not moved to another goroutine.
 func (cr *ComoRuntime) Evaluate(filename, code string) (interface{}, error) {
 	cr.mu.RLock()
 	defer cr.mu.RUnlock()
@@ -207,49 +217,64 @@ func (cr *ComoRuntime) Evaluate(filename, code string) (interface{}, error) {
 		return nil, ErrRuntimeClosed
 	}
 
-	// Load the module
-	if len(filename) > 0 {
-		cr.ctx.LoadModuleStr(filename, code, 1)
-	} else {
-		cr.ctx.LoadModuleStr("<eval>", code, 1)
+	stop := cr.armTimeout()
+	defer stop()
+	err := cr.ctx.Run(func() error {
+		var loadErr error
+		if len(filename) > 0 {
+			_, loadErr = cr.ctx.LoadModuleStr(filename, code, 1)
+		} else {
+			_, loadErr = cr.ctx.LoadModuleStr("<eval>", code, 1)
+		}
+		return loadErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	if cr.rt.IsExecutionTimedOut() {
+		return nil, ErrExecutionTimeout
+	}
+	return nil, nil
+}
+
+func (cr *ComoRuntime) armTimeout() func() {
+	if cr.options.ExecutionTimeout <= 0 {
+		return func() {}
+	}
+	if !cr.rt.HasExecutionTimeout() {
+		cr.rt.SetExecutionTimeout(cr.options.ExecutionTimeout)
 	}
 
-	// Set up timeout if specified
-	if cr.options.ExecutionTimeout > 0 {
-		done := make(chan interface{}, 1)
-		errChan := make(chan error, 1)
-
-		go func() {
-			cr.ctx.Loop()
-			done <- nil
-		}()
-
+	stop := make(chan struct{})
+	go func() {
+		timer := time.NewTimer(cr.options.ExecutionTimeout)
+		defer timer.Stop()
 		select {
-		case <-done:
-			return nil, nil
-		case err := <-errChan:
-			return nil, err
-		case <-time.After(cr.options.ExecutionTimeout):
-			return nil, ErrExecutionTimeout
+		case <-timer.C:
+			select {
+			case cr.ctx.Channel <- func() {}:
+			case <-stop:
+			}
+		case <-stop:
+		}
+	}()
+	return func() {
+		select {
+		case <-stop:
+		default:
+			close(stop)
 		}
 	}
-
-	// Run the event loop
-	cr.ctx.Loop()
-	return nil, nil
 }
 
 // evaluateInternal performs the actual evaluation
 func (cr *ComoRuntime) evaluateInternal(filename, code string) (interface{}, error) {
 	if len(filename) > 0 {
-		cr.ctx.LoadModuleStr(filename, code, 1)
-	} else {
-		cr.ctx.LoadModuleStr("<eval>", code, 1)
+		_, err := cr.ctx.LoadModuleStr(filename, code, 1)
+		return nil, err
 	}
-
-	// Don't call Loop() here as it might cause infinite recursion
-	// The caller should handle the event loop
-	return nil, nil
+	_, err := cr.ctx.LoadModuleStr("<eval>", code, 1)
+	return nil, err
 }
 
 // EvaluateFile evaluates a JavaScript file
@@ -260,80 +285,65 @@ func (cr *ComoRuntime) EvaluateFile(filename string) (interface{}, error) {
 		return nil, ErrRuntimeClosed
 	}
 
-	// Load the module
-	cr.ctx.LoadModule(filename, 1)
-
-	if cr.options.ExecutionTimeout > 0 {
-		done := make(chan interface{}, 1)
-		errChan := make(chan error, 1)
-
-		go func() {
-			cr.ctx.Loop()
-			done <- nil
-		}()
-
-		select {
-		case <-done:
-			return nil, nil
-		case err := <-errChan:
-			return nil, err
-		case <-time.After(cr.options.ExecutionTimeout):
-			return nil, ErrExecutionTimeout
-		}
+	stop := cr.armTimeout()
+	defer stop()
+	err := cr.ctx.Run(func() error {
+		_, loadErr := cr.ctx.LoadModule(filename, 1)
+		return loadErr
+	})
+	if err != nil {
+		return nil, err
 	}
-
-	// Run the event loop
-	cr.ctx.Loop()
+	if cr.rt.IsExecutionTimedOut() {
+		return nil, ErrExecutionTimeout
+	}
 	return nil, nil
 }
 
 // evaluateFileInternal performs the actual file evaluation
 func (cr *ComoRuntime) evaluateFileInternal(filename string) (interface{}, error) {
-	cr.ctx.LoadModule(filename, 1)
-	// Don't call Loop() here as it might cause infinite recursion
-	// The caller should handle the event loop
-	return nil, nil
+	_, err := cr.ctx.LoadModule(filename, 1)
+	return nil, err
 }
 
 // RunAsync runs code asynchronously and returns a function to execute it
-func (cr *ComoRuntime) RunAsync(filename, code string) (func(func()), error) {
+func (cr *ComoRuntime) RunAsync(filename, code string) (func(func()) error, error) {
 	cr.mu.RLock()
 	defer cr.mu.RUnlock()
 	if cr.closed {
 		return nil, ErrRuntimeClosed
 	}
 
-	return func(fn func()) {
-		if len(filename) > 0 {
-			cr.ctx.LoadModuleStr(filename, code, 1)
-		}
-
-		cr.ctx.Loop()
-
-		defer func() {
-			fn()
-		}()
+	return func(fn func()) error {
+		err := cr.ctx.Run(func() error {
+			if len(filename) == 0 {
+				return nil
+			}
+			_, loadErr := cr.ctx.LoadModuleStr(filename, code, 1)
+			return loadErr
+		})
+		fn()
+		return err
 	}, nil
 }
 
-// RunFileAsync runs a file asynchronously and returns a function to execute it
-func (cr *ComoRuntime) RunFileAsync(filename string) (func(func()), error) {
+func (cr *ComoRuntime) RunFileAsync(filename string) (func(func()) error, error) {
 	cr.mu.RLock()
 	defer cr.mu.RUnlock()
 	if cr.closed {
 		return nil, ErrRuntimeClosed
 	}
 
-	return func(fn func()) {
-		if len(filename) > 0 {
-			cr.ctx.LoadModule(filename, 1)
-		}
-
-		cr.ctx.Loop()
-
-		defer func() {
-			fn()
-		}()
+	return func(fn func()) error {
+		err := cr.ctx.Run(func() error {
+			if len(filename) == 0 {
+				return nil
+			}
+			_, loadErr := cr.ctx.LoadModule(filename, 1)
+			return loadErr
+		})
+		fn()
+		return err
 	}, nil
 }
 
@@ -365,7 +375,7 @@ func ComoContext() *js.Context {
 	return runtime.GetContext()
 }
 
-func Como(filename string) (func(func()), *js.Context) {
+func Como(filename string) (func(func()) error, *js.Context) {
 	runtime := NewComoRuntime()
 	ctx := runtime.GetContext()
 
@@ -373,7 +383,7 @@ func Como(filename string) (func(func()), *js.Context) {
 	return runner, ctx
 }
 
-func ComoStr(filename string, codeStr string) (func(func()), *js.Context) {
+func ComoStr(filename string, codeStr string) (func(func()) error, *js.Context) {
 	runtime := NewComoRuntime()
 	ctx := runtime.GetContext()
 
@@ -385,7 +395,7 @@ func ComoStr2(filename string, codeStr string) *js.Context {
 	runtime := NewComoRuntime()
 	ctx := runtime.GetContext()
 	if len(filename) > 0 {
-		ctx.LoadModuleStr(filename, codeStr, 1)
+		_, _ = ctx.LoadModuleStr(filename, codeStr, 1)
 	}
 	return ctx
 }

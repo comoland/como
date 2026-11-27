@@ -12,13 +12,15 @@ import "C"
 
 import (
 	"fmt"
-	"os"
 	"sync"
 	"time"
 	"unsafe"
 )
 
+// Error is the single script-failure value returned to an embedding host.
+// Name, Cause and Stack are the exception name, message and formatted stack.
 type Error struct {
+	Name  string
 	Cause string
 	Stack string
 }
@@ -173,28 +175,35 @@ func (ctx *Context) GetException() Value {
 	return val
 }
 
-func (ctx *Context) ThrowStackError() {
+// readException takes the pending QuickJS exception and returns it as a value.
+// It does not print and it does not end the process.
+func (ctx *Context) readException() *Error {
 	val := ctx.Value(C.JS_GetException(ctx.c))
 	defer val.Free()
 
-	stack := val.GetValue("stack")
-	isFormatted, _ := val.Get("__error_formatted").(bool)
-	defer stack.Free()
-
-	stackError := stack.String()
-	if !isFormatted {
-		stackError = ctx.StackFormatter(stackError)
+	if err, ok := val.Error().(*Error); ok && err != nil {
+		if err.Name == "" {
+			err.Name = "Error"
+		}
+		return err
 	}
 
-	fmt.Println(val.String())
-	fmt.Println(stackError)
+	cause := "unknown exception"
+	if !val.IsUndefined() && !val.IsNull() && !val.IsException() {
+		cause = val.String()
+	}
+	return &Error{Name: "Error", Cause: cause}
+}
 
+// ScriptError is an uncaught throw from a host-invoked call. The error is
+// remembered so Loop can hand it back, and a worker stops only its own context.
+func (ctx *Context) ScriptError() *Error {
+	err := ctx.readException()
+	ctx.noteHostError(err)
 	if ctx.IsWorker {
 		ctx.Terminate()
-		return
 	}
-
-	os.Exit(3)
+	return err
 }
 
 func initError(ctx *Context) {

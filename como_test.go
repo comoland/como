@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"embed"
+	"strings"
 	"testing"
 
 	"github.com/comoland/como/core"
@@ -688,3 +689,16 @@ func TestWorkerInheritsNativeModules(t *testing.T) {
 // 		t.Errorf("expected 1 runs, got %d", runs)
 // 	}
 // }
+
+func TestThrownScriptReachesHost(t *testing.T) {
+	run, _ := core.ComoStr("throw.js", `throw new Error("host-saw-this")`)
+	err := run(func() {})
+	if err == nil || !strings.Contains(err.Error(), "host-saw-this") {
+		t.Fatalf("host got %v", err)
+	}
+
+	ok, _ := core.ComoStr("ok.js", `globalThis.ok = 1`)
+	if err := ok(func() {}); err != nil {
+		t.Fatal(err)
+	}
+}

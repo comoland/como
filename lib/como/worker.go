@@ -95,11 +95,8 @@ func load(ctx *js.Context, script string, isCode bool, filename string) error {
 		return err
 	}
 
-	if ctx.LoadMainModuleString(filename, script) == nil {
-		return ctx.Exception()
-	}
-
-	return nil
+	_, err = ctx.LoadMainModuleString(filename, script)
+	return err
 }
 
 // run is the child thread: create the runtime, load the script, then loop
@@ -128,7 +125,20 @@ func (w *worker) run(
 	})
 
 	listening := false
-	setup := ctx.EvalFunction("<worker>", onmessageSetup)
+	setup, err := ctx.EvalFunction("<worker>", onmessageSetup)
+	if err != nil {
+		fmt.Println("worker failed to start:", err)
+		ctx.Terminate()
+		close(w.ready)
+		close(w.done)
+		global.Free()
+		ctx.Free()
+		toParent(func() {
+			callback.Free()
+			parent.UnRef()
+		})
+		return
+	}
 	setup.Call(func(args js.Arguments) interface{} {
 		on, _ := args.Get(0).(bool)
 		if on != listening {

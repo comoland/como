@@ -4,8 +4,11 @@ import (
 	"embed"
 	"encoding/json"
 	"flag"
+	"fmt"
+	"os"
 
 	"github.com/comoland/como/core"
+	"github.com/comoland/como/lib/node"
 )
 
 //go:embed public
@@ -29,8 +32,11 @@ func main() {
 		}
 	`)
 
-	// em := ctx.Embedder(files)
-	// em.SetModulesLib("public")
-
-	Loop(func() {})
+	if err := Loop(func() {}); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if code := node.ExitCode(); code != 0 {
+		os.Exit(code)
+	}
 }

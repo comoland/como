@@ -1,12 +1,10 @@
 package core
 
 import (
-	"os"
 	"runtime"
 
 	"github.com/comoland/como/js"
 	"github.com/comoland/como/lib"
-	"github.com/comoland/como/lib/node"
 )
 
 func ComoContext() *js.Context {
@@ -14,42 +12,36 @@ func ComoContext() *js.Context {
 	return lib.NewContext()
 }
 
-func Como(filename string) (func(func()), *js.Context) {
+func Como(filename string) (func(func()) error, *js.Context) {
 	ctx := ComoContext()
 
-	return func(fn func()) {
-		if len(filename) > 0 {
-			ctx.LoadModule(filename, 1)
-		}
-
-		ctx.Loop()
-
-		defer func() {
-			fn()
-			ctx.Free()
-			if code := node.ExitCode(); code != 0 {
-				os.Exit(code)
+	return func(fn func()) error {
+		err := ctx.Run(func() error {
+			if len(filename) == 0 {
+				return nil
 			}
-		}()
+			_, err := ctx.LoadModule(filename, 1)
+			return err
+		})
+		fn()
+		ctx.Free()
+		return err
 	}, ctx
 }
 
-func ComoStr(filename string, codeStr string) (func(func()), *js.Context) {
+func ComoStr(filename string, codeStr string) (func(func()) error, *js.Context) {
 	ctx := ComoContext()
 
-	return func(fn func()) {
-		if len(filename) > 0 {
-			ctx.LoadModuleStr(filename, codeStr, 1)
-		}
-
-		ctx.Loop()
-
-		defer func() {
-			fn()
-			ctx.Free()
-			if code := node.ExitCode(); code != 0 {
-				os.Exit(code)
+	return func(fn func()) error {
+		err := ctx.Run(func() error {
+			if len(filename) == 0 {
+				return nil
 			}
-		}()
+			_, err := ctx.LoadModuleStr(filename, codeStr, 1)
+			return err
+		})
+		fn()
+		ctx.Free()
+		return err
 	}, ctx
 }

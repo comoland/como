@@ -36,28 +36,3 @@ globalThis.URLSearchParams = URLSearchParams;
 const { TextEncoder, TextDecoder } = await import("textencoder");
 globalThis.TextEncoder = TextEncoder;
 globalThis.TextDecoder = TextDecoder;
-
-export const handleError = async (e) => {
-    const colors = await import("como:colors").then((e) => e.default)
-    console.log(colors.red().bold((e.name ?? "Error")) +  (e.code ? " [" + e.code + "]" : "" ) +  ": " + (e.message ?? e))
-    if (e.stack) {
-        console.log(colors.magenta(e.stack))
-    }
-
-    if (typeof e === "object") {
-        const {__error_formatted, __handeled, message, ...rest} = e
-        const json = JSON.parse(JSON.stringify(rest, null, 4))
-        if (Object.keys(json).length) {
-            console.log(JSON.parse(JSON.stringify(rest, null, 4)))
-        }
-    }
-    process.exit(0)
-}
-
-async (module) => {
-    try {
-        await import(module);
-    } catch (e) {
-        await handleError(e)
-    }
-}

@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"math"
-	"os"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -79,6 +78,9 @@ type Context struct {
 	// IsWorker is set on worker runtimes. An uncaught error then terminates
 	// this context only, instead of exiting the whole process.
 	IsWorker bool
+
+	// hostErr is the first uncaught script error. Loop returns it to the host.
+	hostErr *Error
 
 	// Channel: go -> js communication channel
 	// used to send go values to js context, interface{}
@@ -712,7 +714,7 @@ func (ctx *Context) EvalBinary(code []byte) {
 	// return Value{c: val, ctx: ctx}, nil
 }
 
-func (ctx *Context) EvalFunction(filename string, code string) Value {
+func (ctx *Context) EvalFunction(filename string, code string) (Value, error) {
 	codePtr := C.CString(code)
 	defer C.free(unsafe.Pointer(codePtr))
 
@@ -723,10 +725,15 @@ func (ctx *Context) EvalFunction(filename string, code string) Value {
 
 	if isException(val) {
 		defer C.JS_FreeValue(ctx.c, val)
-		ctx.ThrowStackError()
+		return Value{}, ctx.readException()
 	}
 
-	return ctx.Value(C.JS_EvalFunction(ctx.c, val))
+	fn := C.JS_EvalFunction(ctx.c, val)
+	if isException(fn) {
+		return Value{}, ctx.readException()
+	}
+
+	return ctx.Value(fn), nil
 }
 
 func (ctx *Context) Eval(code string) error {
@@ -744,7 +751,7 @@ func (ctx *Context) IsModule(script string) bool {
 	return isModule
 }
 
-func (ctx *Context) Eval2(name string, script string) Value {
+func (ctx *Context) Eval2(name string, script string) (Value, error) {
 	// ctx.Lock()
 	// defer ctx.Unlock()
 
@@ -770,11 +777,11 @@ func (ctx *Context) Eval2(name string, script string) Value {
 	}
 
 	if C.JS_IsException(jsVal) != 0 {
-		ctx.ThrowStackError()
+		return Value{}, ctx.readException()
 	}
 
 	val := ctx.Value(jsVal)
-	return val
+	return val, nil
 }
 
 // GlobalObject returns javascript globalThis object
@@ -868,7 +875,6 @@ func (ctx *Context) Go(callback func() func()) {
 // runPendingJobs run async pending jobs
 func (ctx *Context) runPendingJobs() uint64 {
 	C.como_js_loop(ctx.c)
-	// ctx.GC()
 	return ctx.refs
 }
 
@@ -920,10 +926,32 @@ func (ctx *Context) Suspense(fn Value) {
 
 // Loop runs js loop, this should be called after creating
 // js context
-func (ctx *Context) Loop() {
+func (ctx *Context) noteHostError(err *Error) {
+	if err == nil || ctx.hostErr != nil {
+		return
+	}
+	ctx.hostErr = err
+}
+
+// Run loads, then drives the loop on this thread. The host receives the first
+// load or callback error as a value.
+func (ctx *Context) Run(load func() error) error {
+	if load != nil {
+		if err := load(); err != nil {
+			return err
+		}
+	}
+	return ctx.Loop()
+}
+
+func (ctx *Context) Loop() error {
 	refs := ctx.runPendingJobs()
 
 	for refs > 0 {
+		if ctx.runtime != nil && ctx.runtime.IsExecutionTimedOut() {
+			return &Error{Name: "Error", Cause: "execution timeout exceeded"}
+		}
+
 		pending := <-ctx.Channel
 		switch val := pending.(type) {
 		case func():
@@ -935,6 +963,11 @@ func (ctx *Context) Loop() {
 
 		refs = ctx.runPendingJobs()
 	}
+
+	if ctx.hostErr == nil {
+		return nil
+	}
+	return ctx.hostErr
 }
 
 func (ctx *Context) LoopOnce() uint64 {
@@ -1184,21 +1217,7 @@ func (ctx *Context) Throwf(format string, a ...any) Value {
 }
 
 func (ctx *Context) Throw2(v interface{}) {
-	fn := ctx.EvalFunction("<native>", `(msg) => {
-		let err = new Error();
-		if (typeof msg === "object") {
-			err.message = msg.message;
-			if (msg.stack) {
-				err.stack = msg.stack;
-			}
-		} else {
-			err.message = msg;
-		}
-		throw err;
-	}`)
-
-	defer fn.Free()
-	fn.Call(v)
+	ctx.noteHostError(&Error{Name: "Error", Cause: fmt.Sprint(v)})
 }
 
 func (ctx *Context) IsException(v interface{}) bool {
@@ -1233,17 +1252,8 @@ func (ctx *Context) ParseJSON(v string) Value {
 	return ctx.Value(json)
 }
 
-func (ctx *Context) CheckError(err error) {
-	if err != nil {
-		var evalErr *Error
-		if errors.As(err, &evalErr) {
-			fmt.Println(evalErr.Cause)
-			fmt.Println(evalErr.Stack)
-		}
-
-		fmt.Printf("%v", err)
-		os.Exit(2)
-	}
+func (ctx *Context) CheckError(err error) error {
+	return err
 }
 
 func (ctx *Context) Wait() {

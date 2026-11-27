@@ -467,7 +467,10 @@ func (ctx *Context) LoadModule(filename string, isMain int) (*C.JSModuleDef, err
 		return nil, err
 	}
 
-	m := ctx.LoadModuleStr(filename, codeStr, isMain)
+	m, err := ctx.LoadModuleStr(filename, codeStr, isMain)
+	if err != nil {
+		return nil, err
+	}
 	if m == nil {
 		return nil, fmt.Errorf("failed to compile module %s", filename)
 	}
@@ -553,10 +556,10 @@ func (ctx *Context) loadExternalModule(filename string) (*moduleLoadResult, erro
 
 // packageJsonEntry is a minimal package.json for entry-point resolution.
 type packageJsonEntry struct {
-	Main  string                 `json:"main"`
-	Module string                `json:"module"`
-	Exports interface{}          `json:"exports"`
-	Type  string                `json:"type"`
+	Main    string      `json:"main"`
+	Module  string      `json:"module"`
+	Exports interface{} `json:"exports"`
+	Type    string      `json:"type"`
 }
 
 // resolvePackageEntry reads package.json from a directory and resolves the
@@ -722,11 +725,14 @@ func (ctx *Context) convertCJStoESM(filename, code string) (string, error) {
 
 	codeStr = string(trans.Code)
 
-	fn := ctx.EvalFunction(filename, fmt.Sprintf(`() => {
+	fn, err := ctx.EvalFunction(filename, fmt.Sprintf(`() => {
 		%s
 
 		return Object.keys(_COMO_EXPORT)
 	};`, codeStr))
+	if err != nil {
+		return "", err
+	}
 	defer fn.Free()
 
 	ret, ok := fn.Call().([]interface{})
@@ -894,11 +900,11 @@ func (ctx *Context) wrapModule(filename, code string, isEmbed bool) (string, err
 	return moduleWrapper + code, nil
 }
 
-func (ctx *Context) LoadModuleStr(filename string, codeStr string, isMain int) *C.JSModuleDef {
+func (ctx *Context) LoadModuleStr(filename string, codeStr string, isMain int) (*C.JSModuleDef, error) {
 	evalType := C.JS_EVAL_TYPE_MODULE | C.JS_EVAL_FLAG_COMPILE_ONLY
 	val := evalFile(ctx.c, filename, codeStr, evalType)
 	if isException(val) {
-		return nil
+		return nil, fmt.Errorf("failed to compile module %s", filename)
 	}
 
 	r := C.como_get_value_ptr(val)
@@ -921,24 +927,31 @@ func (ctx *Context) LoadModuleStr(filename string, codeStr string, isMain int) *
 		v := C.JS_EvalFunction(ctx.c, val)
 		defer ctx.FreeValue(v)
 		if C.JS_IsException(v) == 1 {
-			ctx.ThrowStackError()
+			return m, ctx.readException()
+		}
+		if C.JS_IsObject(v) == 1 && C.JS_PromiseState(ctx.c, v) == C.JS_PROMISE_REJECTED {
+			reason := ctx.Value(C.JS_PromiseResult(ctx.c, v))
+			defer reason.Free()
+			if err, ok := reason.Error().(*Error); ok && err != nil {
+				return m, err
+			}
+			return m, &Error{Name: "Error", Cause: reason.String()}
 		}
 	} else {
 		defer ctx.FreeValue(val)
 	}
 
-	return m
+	return m, nil
 }
 
 func (ctx *Context) LoadMainModule(filename string) (*C.JSModuleDef, error) {
 	return ctx.LoadModule(filename, 1)
 }
 
-func (ctx *Context) LoadMainModuleString(filename string, code string) *C.JSModuleDef {
+func (ctx *Context) LoadMainModuleString(filename string, code string) (*C.JSModuleDef, error) {
 	result, err := ctx.transformModule(filename, code, false)
 	if err != nil {
-		ctx.Throwf("failed to load main module %s: %s", filename, err.Error())
-		return nil
+		return nil, fmt.Errorf("failed to load main module %s: %s", filename, err.Error())
 	}
 	return ctx.LoadModuleStr(filename, result, 1)
 }
