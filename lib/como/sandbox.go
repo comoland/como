@@ -7,6 +7,19 @@ import (
 	"github.com/comoland/como/js"
 )
 
+func jsInt64(v interface{}) (int64, bool) {
+	switch n := v.(type) {
+	case int64:
+		return n, true
+	case float64:
+		return int64(n), true
+	case int:
+		return int64(n), true
+	default:
+		return 0, false
+	}
+}
+
 func registerSandbox(ctx *js.Context) {
 	mod := ctx.NewModule("como:sandbox.go")
 
@@ -19,8 +32,14 @@ func registerSandbox(ctx *js.Context) {
 		cb := ctx.Writer(args.GetValue(1))
 
 		options := args.GetValue(2)
-		memoryLimit := options.Get("maxMemory").(int64)
-		timeout := options.Get("timeout").(int64)
+		memoryLimit, ok := jsInt64(options.Get("maxMemory"))
+		if !ok {
+			return ctx.Throw("TypeError: maxMemory must be a number")
+		}
+		timeout, ok := jsInt64(options.Get("timeout"))
+		if !ok {
+			return ctx.Throw("TypeError: timeout must be a number")
+		}
 
 		async := ctx.Async(func(async js.Promise) {
 			runtime.LockOSThread()
@@ -56,7 +75,13 @@ func registerSandbox(ctx *js.Context) {
 
 			v, err := sandbox.EvalModule("<sandbox>", code)
 			if err != nil {
-				panic(err)
+				global.Free()
+				sandbox.Free()
+				if cb != nil {
+					cb.Close()
+				}
+				async.Reject(err.Error())
+				return
 			}
 
 			if v.IsPromise() {
