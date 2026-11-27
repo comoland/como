@@ -690,9 +690,8 @@ func (ctx *Context) eval(filename string, code string, evalType int) (Value, err
 	// defer ctx.FreeValue(val)
 
 	if isException(val) {
-		defer ctx.FreeValue(val)
-		C.js_std_dump_error(ctx.c)
-		return ctx.Value(val), ctx.Exception()
+		ctx.FreeValue(val)
+		return Value{}, ctx.readException()
 	}
 
 	return ctx.Value(val), nil

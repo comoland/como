@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"embed"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/comoland/como/core"
 	"github.com/comoland/como/js"
+	"github.com/comoland/como/runtime"
 )
 
 //go:embed public
@@ -693,12 +696,47 @@ func TestWorkerInheritsNativeModules(t *testing.T) {
 func TestThrownScriptReachesHost(t *testing.T) {
 	run, _ := core.ComoStr("throw.js", `throw new Error("host-saw-this")`)
 	err := run(func() {})
-	if err == nil || !strings.Contains(err.Error(), "host-saw-this") {
-		t.Fatalf("host got %v", err)
+	var scriptErr *js.Error
+	if !errors.As(err, &scriptErr) {
+		t.Fatalf("host got %T %v", err, err)
+	}
+	if scriptErr.Name != "Error" || !strings.Contains(scriptErr.Cause, "host-saw-this") {
+		t.Fatalf("error = %#v", scriptErr)
 	}
 
-	ok, _ := core.ComoStr("ok.js", `globalThis.ok = 1`)
-	if err := ok(func() {}); err != nil {
+	bad, _ := core.ComoStr("bad.js", `const =`)
+	if err := bad(func() {}); err == nil {
+		t.Fatal("syntax error was swallowed")
+	}
+
+	ok, ctx := core.ComoStr("ok.js", `globalThis.ok = 1`)
+	var evalErr error
+	if err := ok(func() {
+		evalErr = ctx.Eval(`throw new TypeError("from-eval")`)
+		if follow := ctx.Eval(`1 + 1`); follow != nil {
+			t.Fatal(follow)
+		}
+	}); err != nil {
 		t.Fatal(err)
+	}
+	if evalErr == nil || !strings.Contains(evalErr.Error(), "from-eval") {
+		t.Fatalf("eval got %v", evalErr)
+	}
+}
+
+func TestExecutionTimeoutReachesHost(t *testing.T) {
+	rt := runtime.NewComoRuntimeWithOptions(&runtime.RuntimeOptions{
+		ExecutionTimeout: 50 * time.Millisecond,
+		RuntimeInfo:      "Como JavaScript Runtime",
+		CanBlock:         true,
+	})
+	defer rt.Close()
+
+	_, err := rt.Evaluate("loop.js", `while (true) {}`)
+	if err == nil {
+		t.Fatal("infinite loop did not return an error")
+	}
+	if !errors.Is(err, runtime.ErrExecutionTimeout) && !strings.Contains(err.Error(), "interrupted") {
+		t.Fatalf("timeout got %v", err)
 	}
 }

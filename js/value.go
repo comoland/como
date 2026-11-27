@@ -421,7 +421,7 @@ func (v Value) Dup() Value {
 }
 
 func (val Value) Free() Value {
-	if val.isFree {
+	if val.isFree || val.ctx == nil {
 		return val
 	}
 
