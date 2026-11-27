@@ -111,8 +111,8 @@ func (runtime *JSRunTime) NewContext() *Context {
 						return Promise.resolve({ done: false, value: data });
 					},
 					async return() {
-						console.log('return called!!!')
 						iterator.clean()
+						return { done: true, value: undefined }
 					},
 					async throw(e){
 						iterator.clean()
@@ -136,6 +136,7 @@ func (runtime *JSRunTime) NewContext() *Context {
 		mutex:         mutex,
 		wg:            wg,
 		Channel:       channel,
+		done:          make(chan struct{}),
 		promise:       promise,
 		proxy:         proxy,
 		finalizers:    finalizer,

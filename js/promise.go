@@ -4,7 +4,10 @@ package js
 // #include "bridge.c"
 import "C"
 
-import "fmt"
+import (
+	"fmt"
+	"sync/atomic"
+)
 
 // Promise is the interface that describes a javascript promise.
 type Promise struct {
@@ -13,6 +16,7 @@ type Promise struct {
 	resolve Value
 	reject  Value
 	finally Value
+	settled *atomic.Bool
 }
 
 // NewPromise creates a new prmise
@@ -32,6 +36,7 @@ func (ctx *Context) NewPromise() Promise {
 		resolve: resolve,
 		reject:  reject,
 		finally: finally,
+		settled: new(atomic.Bool),
 	}
 }
 
@@ -58,12 +63,12 @@ func (p Promise) Free() {
 }
 
 func (p Promise) settlePromise(value interface{}, reject int) {
+	if p.settled != nil && !p.settled.CompareAndSwap(false, true) {
+		return
+	}
 	ctx := p.ctx
 
-	// on resolve/reject promise should be dispatched to the main thread
-	// we tell js ctx channel we have data to handle
-	// ctx refs should be decreased
-	ctx.Channel <- func() {
+	ctx.Send(func() {
 		ctx.UnRef()
 		var jsVal Value
 		str, isString := value.(string)
@@ -83,8 +88,9 @@ func (p Promise) settlePromise(value interface{}, reject int) {
 			dispatch = p.resolve.c
 		}
 
-		C.JS_Call(ctx.c, dispatch, C.JS_NewUndefined(), 1, &jsVal.c)
-	}
+		ret := C.JS_Call(ctx.c, dispatch, C.JS_NewUndefined(), 1, &jsVal.c)
+		ctx.FreeValue(ret)
+	})
 }
 
 // Resolve resolves javascript promise class and free it's resources
@@ -104,5 +110,6 @@ func (p Promise) Finally(value interface{}) {
 	dispatch := p.finally.c
 	jsVal := ctx.GoToJSValue(value)
 	defer jsVal.Free()
-	C.JS_Call(ctx.c, dispatch, C.JS_NewUndefined(), 1, &jsVal.c)
+	ret := C.JS_Call(ctx.c, dispatch, C.JS_NewUndefined(), 1, &jsVal.c)
+	ctx.FreeValue(ret)
 }

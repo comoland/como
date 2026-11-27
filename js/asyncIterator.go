@@ -6,6 +6,7 @@ import "C"
 
 import (
 	"sync"
+	"time"
 )
 
 type asyncIterator struct {
@@ -21,12 +22,14 @@ func (ctx *Context) AsyncIterator(close func()) asyncIterator {
 	var clean *Function
 	clean = ctx.Function(func(_ Arguments) interface{} {
 		close()
-		defer func() {
-			clean.Free()
-			resolve.Free()
-			iterator.Free()
-			defer ctx.UnRef()
-		}()
+		time.AfterFunc(0, func() {
+			ctx.Send(func() {
+				clean.Free()
+				resolve.Free()
+				iterator.Free()
+				ctx.UnRef()
+			})
+		})
 		return nil
 	})
 
@@ -44,7 +47,7 @@ func (a asyncIterator) Next(value interface{}) *sync.WaitGroup {
 	ctx := a.ctx
 	var wg sync.WaitGroup
 	wg.Add(1)
-	ctx.Channel <- func() {
+	ctx.Send(func() {
 		if ctx.refs <= 0 {
 			panic("refs <= 0")
 		}
@@ -54,6 +57,6 @@ func (a asyncIterator) Next(value interface{}) *sync.WaitGroup {
 		ctx.FreeValue(jsVal)
 		ctx.FreeValue(result)
 		wg.Done()
-	}
+	})
 	return &wg
 }

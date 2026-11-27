@@ -779,3 +779,21 @@ func TestValueOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPromiseSettleOnce(t *testing.T) {
+	ctx := core.ComoContext()
+	ctx.Async(func(async js.Promise) {
+		panic("boom")
+	})
+	for i := 0; i < 50; i++ {
+		n := i
+		ctx.Async(func(async js.Promise) {
+			async.Resolve(n)
+			async.Resolve("again")
+			async.Reject("late")
+		})
+	}
+	if err := ctx.Loop(); err != nil {
+		t.Fatal(err)
+	}
+}

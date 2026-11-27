@@ -115,14 +115,14 @@ func schedulePendingRejection(ctx *Context, key uintptr, message string, stack s
 		delete(pendingRejectionTimers, key)
 		rejectionMu.Unlock()
 
-		ctx.Channel <- func() {
+		ctx.Send(func() {
 			fmt.Print("Possibly unhandled promise rejection: ")
 			fmt.Println(message)
 			if stack != "" {
 				fmt.Println(stack, "\n")
 			}
 			ctx.UnRef()
-		}
+		})
 	})
 
 	rejectionMu.Lock()

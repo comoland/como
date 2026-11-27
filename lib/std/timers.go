@@ -49,7 +49,7 @@ func registerTimers(ctx *js.Context) {
 						return
 					}
 
-					ctx.Channel <- func() {
+					ctx.Send(func() {
 						if cleared.Load() {
 							return
 						}
@@ -58,7 +58,7 @@ func registerTimers(ctx *js.Context) {
 						}
 
 						callback.Call()
-					}
+					})
 
 					return
 				}

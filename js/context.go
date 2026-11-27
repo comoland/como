@@ -38,6 +38,8 @@ type Context struct {
 	wg           *sync.WaitGroup
 	mutex        *sync.Mutex
 	isTerminated bool
+	done         chan struct{}
+	stopSenders  sync.Once
 
 	// modules
 	modules map[string]*Module
@@ -663,10 +665,10 @@ func (ctx *Context) Go(callback func() func()) {
 	ctx.Ref()
 	go func() {
 		js := callback()
-		ctx.Channel <- func() {
+		ctx.Send(func() {
 			defer ctx.UnRef()
 			js()
-		}
+		})
 	}()
 }
 
@@ -682,11 +684,14 @@ func (ctx *Context) WaitCall(fn func()) *sync.WaitGroup {
 	wg.Add(1)
 	ctx.Ref()
 	go func() {
-		ctx.Channel <- func() {
+		if ctx.Send(func() {
 			fn()
 			defer ctx.UnRef()
 			defer wg.Done()
+		}) {
+			return
 		}
+		wg.Done()
 	}()
 	return &wg
 }
@@ -763,9 +768,34 @@ func (ctx *Context) Loop() error {
 	}
 
 	if ctx.hostErr == nil {
+		ctx.stop()
 		return nil
 	}
+	ctx.stop()
 	return ctx.hostErr
+}
+
+// Send delivers work to the runtime thread. It returns false once Loop has
+// finished, so a late sender does not block forever.
+func (ctx *Context) Send(v interface{}) bool {
+	if ctx.done == nil {
+		ctx.Channel <- v
+		return true
+	}
+	select {
+	case <-ctx.done:
+		return false
+	case ctx.Channel <- v:
+		return true
+	}
+}
+
+func (ctx *Context) stop() {
+	ctx.stopSenders.Do(func() {
+		if ctx.done != nil {
+			close(ctx.done)
+		}
+	})
 }
 
 func (ctx *Context) LoopOnce() uint64 {
@@ -922,37 +952,53 @@ func (ctx *Context) AwaitSyncx(v Value) Promise {
 
 func (ctx *Context) AwaitSync(v Value) Promise {
 	return ctx.Async(func(async Promise) {
-		var ret C.JSValue
-		var state int
-		for {
-			state = int(C.JS_PromiseState(ctx.c, v.c))
-			if state == C.JS_PROMISE_FULFILLED {
-				ret = C.JS_PromiseResult(ctx.c, v.c)
-				break
-			} else if state == C.JS_PROMISE_REJECTED {
-				ret = C.JS_PromiseResult(ctx.c, v.c)
-				break
-			} else if state == C.JS_PROMISE_PENDING {
-				ctx.Channel <- func() {
-					time.Sleep(1 * time.Millisecond)
-					ctx.LoopOnce()
-				}
-			} else {
-				break
+		type awaited struct {
+			val      Value
+			rejected bool
+		}
+		out := make(chan awaited, 1)
+		var poll func()
+		poll = func() {
+			if ctx.runtime != nil && ctx.runtime.IsExecutionTimedOut() {
+				out <- awaited{val: ctx.Error("execution timed out"), rejected: true}
+				return
+			}
+			state := C.JS_PromiseState(ctx.c, v.c)
+			switch state {
+			case C.JS_PROMISE_FULFILLED:
+				out <- awaited{val: ctx.Value(C.JS_PromiseResult(ctx.c, v.c))}
+			case C.JS_PROMISE_REJECTED:
+				out <- awaited{val: ctx.Value(C.JS_PromiseResult(ctx.c, v.c)), rejected: true}
+			case C.JS_PROMISE_PENDING:
+				ctx.Ref()
+				time.AfterFunc(time.Millisecond, func() {
+					if !ctx.Send(func() {
+						ctx.UnRef()
+						poll()
+					}) {
+						ctx.UnRef()
+					}
+				})
+			default:
+				out <- awaited{val: v.Dup()}
 			}
 		}
-
-		if state == C.JS_PROMISE_FULFILLED {
-			async.Resolve(func() interface{} {
-				defer v.Free()
-				return ctx.Value(ret)
-			})
-		} else if state == C.JS_PROMISE_REJECTED {
+		if !ctx.Send(poll) {
+			async.Reject("runtime stopped")
+			return
+		}
+		res := <-out
+		if res.rejected {
 			async.Reject(func() interface{} {
 				defer v.Free()
-				return ctx.Value(ret)
+				return res.val
 			})
+			return
 		}
+		async.Resolve(func() interface{} {
+			defer v.Free()
+			return res.val
+		})
 	})
 }
 
