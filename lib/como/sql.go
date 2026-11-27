@@ -135,32 +135,44 @@ func registerSQLite(ctx *js.Context) {
 				var wg sync.WaitGroup
 
 				go func() {
+					fail := func(msg string) {
+						ctx.Channel <- func() {
+							arr.Free()
+						}
+						promise.Reject(msg)
+					}
+
 					rows, err := tx.Queryx(sqlStr, bindValues...)
 					if err != nil {
-						promise.Reject(err.Error())
-					} else {
-						for rows.Next() {
-							record := make(map[string]interface{})
-							rows.MapScan(record)
-							jsonStr, err := json.Marshal(record)
-							if err != nil {
-								panic(err)
-							}
+						fail(err.Error())
+						return
+					}
+					defer rows.Close()
 
-							wg.Add(1)
-							ctx.Channel <- func() {
-								arr.Push(ctx.ParseJSON(string(jsonStr)))
-								wg.Done()
-							}
-
-							wg.Wait()
+					for rows.Next() {
+						record := make(map[string]interface{})
+						if err := rows.MapScan(record); err != nil {
+							fail(err.Error())
+							return
+						}
+						jsonStr, err := json.Marshal(record)
+						if err != nil {
+							fail(err.Error())
+							return
 						}
 
-						promise.Resolve(func() interface{} {
-							defer rows.Close()
-							return arr
-						})
+						wg.Add(1)
+						ctx.Channel <- func() {
+							arr.Push(ctx.ParseJSON(string(jsonStr)))
+							wg.Done()
+						}
+
+						wg.Wait()
 					}
+
+					promise.Resolve(func() interface{} {
+						return arr
+					})
 				}()
 
 				return promise
