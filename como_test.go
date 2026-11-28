@@ -591,12 +591,23 @@ func TestFinalizers(t *testing.T) {
 }
 
 // Native modules registered by the host on the main context are available in workers.
+// The export builds its result with the context the factory was called with, so a
+// worker must run the factory on its own runtime. Copying the parent's closure
+// segfaults inside QuickJS.
 func TestWorkerInheritsNativeModules(t *testing.T) {
 	Loop, ctx := core.Como("")
 
-	m := ctx.NewModule("dump.go")
-	m.Export("call", func(args js.Arguments) interface{} {
-		return args.Get(0)
+	ctx.RegisterModule(func(ctx *js.Context) {
+		m := ctx.NewModule("dump.go")
+		m.Export("call", func(args js.Arguments) interface{} {
+			n, ok := args.Get(0).(int64)
+			if !ok {
+				return ctx.Throw("expected number")
+			}
+			obj := ctx.Object()
+			obj.Set("value", n)
+			return obj
+		})
 	})
 
 	ctx.Ref()
@@ -605,7 +616,20 @@ func TestWorkerInheritsNativeModules(t *testing.T) {
 			await import("main");
 			const worker = Como.createWorker(async (arg) => {
 				const { call } = await import("dump.go");
-				return call(arg);
+				let message = "";
+				try {
+					call("nope");
+				} catch (err) {
+					message = err.message;
+				}
+
+				const inner = Como.createWorker(async (n) => {
+					const { call: callInner } = await import("dump.go");
+					return callInner(n).value;
+				});
+				const innerValue = await inner.exec(arg);
+				inner.terminate();
+				return { value: call(arg).value, message, innerValue };
 			});
 
 			try {
@@ -627,9 +651,12 @@ func TestWorkerInheritsNativeModules(t *testing.T) {
 
 	Loop(func() {
 		defer global.Free()
-		result := global.Get("result")
-		if result != int64(10) {
-			t.Errorf("expected worker to call dump.go and return 10, got %v", result)
+		result, ok := global.Get("result").(map[string]interface{})
+		if !ok {
+			t.Fatalf("expected worker result object, got %#v", global.Get("result"))
+		}
+		if result["value"] != int64(10) || result["innerValue"] != int64(10) || result["message"] != "expected number" {
+			t.Errorf("expected dump.go to run on the worker runtime, got %#v", result)
 		}
 	})
 }

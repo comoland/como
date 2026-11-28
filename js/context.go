@@ -44,6 +44,11 @@ type Context struct {
 	// modules
 	modules map[string]*Module
 
+	// moduleFactories rebuild native modules on each worker runtime.
+	// A factory closes over the context it is called with, so exports
+	// touch that runtime and not the parent that recorded the factory.
+	moduleFactories []ModuleFactory
+
 	// this will hold already processed modules as externals
 	// if esbuild handled a file
 	externals []string
@@ -1110,6 +1115,12 @@ func (ctx *Context) Add() {
 
 func (ctx *Context) Done() {
 	ctx.wg.Done()
+}
+
+// LoopDone is closed when Loop returns. Senders select on it so a message
+// after the runtime has stopped does not block forever.
+func (ctx *Context) LoopDone() <-chan struct{} {
+	return ctx.done
 }
 
 func (ctx *Context) OnExit(cb func()) {

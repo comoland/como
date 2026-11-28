@@ -334,4 +334,24 @@ describe('createWorker', async ({ test }) => {
         // @ts-expect-error pool must be a number
         expect(() => Como.createWorker(async () => 1, { pool: '2' })).toThrow();
     });
+
+    test('worker runs native modules on its own runtime', async ({ expect }) => {
+        const file = `${fixtures}/hello.ts`;
+        const worker = Como.createWorker(async (filename: string) => {
+            const fs = await import('fs');
+            const text = await fs.readFile(filename, 'utf8');
+            let rejected = false;
+            try {
+                await fs.readFile(1);
+            } catch (err) {
+                rejected = err instanceof Error && err.message.includes('must be a string');
+            }
+            return { text, rejected };
+        });
+
+        const result = await worker.exec(file);
+        worker.terminate();
+        expect(result.rejected).toBe(true);
+        expect(result.text).toContain('Hi');
+    });
 });

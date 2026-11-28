@@ -20,6 +20,11 @@ import (
 	"unsafe"
 )
 
+// ModuleFactory installs a native module on one runtime.
+// Call it again with another context to install the same module there.
+// Exports must close over the context argument, not a context from outside.
+type ModuleFactory func(ctx *Context)
+
 type Module struct {
 	ctx        *Context
 	m          *C.JSModuleDef
@@ -100,19 +105,30 @@ func (ctx *Context) DeleteModulesList() {
 	}
 }
 
+// RegisterModule runs factory on this runtime and keeps it so a worker can
+// run the same factory on its own runtime. NewModule alone is not inherited:
+// its export closures already captured this context.
+func (ctx *Context) RegisterModule(factory ModuleFactory) {
+	if factory == nil {
+		return
+	}
+
+	ctx.Lock()
+	ctx.moduleFactories = append(ctx.moduleFactories, factory)
+	ctx.Unlock()
+
+	factory(ctx)
+}
+
+// RegisterWorkerModules runs the parent's module factories on the worker.
+// Copying export closures is unsafe: they call QuickJS on the parent context
+// from the worker thread.
 func (ctx *Context) RegisterWorkerModules(wCtx *Context) {
 	ctx.Lock()
-	defer ctx.Unlock()
+	factories := append([]ModuleFactory(nil), ctx.moduleFactories...)
+	ctx.Unlock()
 
-	for name, module := range ctx.modules {
-		// modules the worker registered itself are bound to its own context
-		if _, ok := wCtx.modules[name]; ok {
-			continue
-		}
-
-		wModule := wCtx.NewModule(name)
-		for name, value := range module.exportList {
-			wModule.Export(name, value)
-		}
+	for _, factory := range factories {
+		wCtx.RegisterModule(factory)
 	}
 }

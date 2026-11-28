@@ -79,10 +79,11 @@ const onmessageSetup = `(listen) => {
 // load runs lib/main.js (timers, Como, ...) and then the user script as main module.
 func load(ctx *js.Context, script string, isCode bool, filename string) error {
 	boot, err := ctx.EvalModule("<worker>", `await import("main")`)
-	defer boot.Free()
 	if err != nil {
+		// EvalModule already freed the exception value.
 		return err
 	}
+	defer boot.Free()
 
 	ret := ctx.AwaitNested(boot)
 	defer ret.Free()
@@ -216,7 +217,7 @@ func registerWorker(ctx *js.Context, newContext func() *js.Context) {
 			return w.ctx.Channel
 		}, w.done)
 
-		toParent := newMailbox(func() chan interface{} { return ctx.Channel }, nil)
+		toParent := newMailbox(func() chan interface{} { return ctx.Channel }, ctx.LoopDone())
 		go w.run(ctx, newContext, callback, toParent, script, isCode, filename)
 
 		handle := ctx.Object()
