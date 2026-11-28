@@ -118,7 +118,7 @@ declare namespace Como {
         cb: (arg: T) => Promise<R> | R,
         options?: { pool?: number }
     ): {
-        exec: (arg: T) => Promise<R>;
+        exec: <K = R>(arg: T) => Promise<K>;
         terminate: () => void;
     };
 
