@@ -1,177 +1,131 @@
-# Missing Node.js fs Functions
+# Como `fs` API Coverage
 
-This document lists Node.js fs API functions that are currently **NOT implemented** in Como's fs module.
+This document describes what the Como `fs` module (`lib/node/js/fs.js` plus
+`lib/node/fs.go`) actually implements. Update it whenever the exports change.
 
-## Implemented Functions ✅
+## Module Layout
 
-### File Operations
-- `readFile` - Read file (async)
-- `writeFile` - Write file (async)
-- `appendFile` - Append to file (async)
-- `read` - Low-level read (async)
-- `write` - Low-level write (async)
-- `append` - Low-level append (async)
+- `fs` exposes the native bindings from `node:fs.go` through `_exports`, plus the
+  JavaScript wrappers in `lib/node/js/fs.js`.
+- `fs/promises` provides a default export that spreads `fs` and overrides
+  `open()` to return a `FileHandle`. Import it as `import fs from 'fs/promises'`.
+  The module loader does not expose the star re-exports as named imports, so
+  `import { readFile } from 'fs/promises'` fails; named imports from `fs` work.
+- `makeSync()` at the end of `fs.js` creates a `${name}Sync` alias for every
+  function in `_exports` using `globalThis.op_sync`. Adding an async export
+  therefore adds a sync alias automatically.
+- `export default _exports` and `globalThis.NamedExports = _exports` make every
+  key a named export, so `import { createReadStream } from 'fs'` works.
 
-### Directory Operations
-- `mkdir` - Create directory (async, supports recursive via MkdirAll)
-- `readdir` - Read directory (async, supports recursive and withFileTypes)
-- `rmdir` - Remove directory (async, uses RemoveAll)
+## Implemented
 
-### File Info
-- `stat` - Get file stats (async)
-- `lstat` - Get file stats without following symlinks (async)
-- `exists` - Check file existence (async)
+### Files and descriptors
 
-### File Manipulation
-- `unlink` - Delete file (async)
-- `rename` - Rename/move file (async)
-- `copyFile` - Copy file (async)
-- `truncate` - Truncate file (async)
+- `readFile`, `writeFile`, `appendFile`
+- `open`, `close`, `read`, `write`, `append`
+- `readv`, `writev` (scatter/gather I/O)
+- `fstat`, `fchmod`, `fchown`, `futimes`, `ftruncate`, `fsync`, `fdatasync`
+- `createFileHandle`, `fileHandleClose` (internal handle-store operations)
+- `exists` (async boolean)
 
-### Permissions
-- `chmod` - Change file mode (async)
-- `chown` - Change file owner (async)
+### Directories
 
-### File Times
-- `utimes` - Change file access/modification times (async)
+- `mkdir` (recursive via `os.MkdirAll`)
+- `readdir` (`withFileTypes`, recursive options)
+- `rmdir`
+- `mkdtemp`
+- `opendir(path, options)` returns a `Dir` handle backed by an `*os.File`:
+  - `dir.read()` resolves a `Dirent` or `null` at end of directory
+  - `dir.close()` releases the handle
+  - `for await (const entry of dir)` iterates and closes the handle in `finally`
+  - `Dirent` exposes `name`, `path`, `parentPath`, `isFile()`,
+    `isDirectory()`, `isSymbolicLink()`, `isBlockDevice()`,
+    `isCharacterDevice()`, `isFIFO()`, and `isSocket()`
+  - `options` is accepted for compatibility but `bufferSize`/`encoding` are ignored
 
-### Path Operations
-- `realpath` - Resolve real path (async)
+### Metadata and permissions
 
-### Symbolic Links
-- `symlink` - Create symbolic link (async)
-- `readlink` - Read symbolic link target (async)
+- `stat`, `lstat` (mode-derived `isFile()`, `isDirectory()`, `isSymbolicLink()`,
+  `isBlockDevice()`, `isCharacterDevice()`, `isFIFO()`, `isSocket()`)
+- `chmod`, `chown`, `lchmod`, `lchown`, `utimes`, `lutimes`
+- `access`
+- `realpath`
+- `constants` (including `F_OK`, `R_OK`, `W_OK`, `X_OK`, `S_IF*`, and `O_*`)
 
-### File Descriptors
-- `open` - Open file descriptor (async)
-- `close` - Close file descriptor (async)
+`lchmod` never follows a symbolic link. For a symlink it uses
+`fchmodat(..., AT_SYMLINK_NOFOLLOW)` where the platform supports it; otherwise
+it rejects with an `ENOSYS` error. A regular file is changed with `chmod`.
 
-### Temporary Files
-- `mkdtemp` - Create temporary directory (async)
+### Links and copying
 
-### File Access
-- `access` - Check file access permissions (async)
-
-### File Watching
-- `watch` - Watch file/directory for changes (async)
-
-### Constants & Flags
-- `constants` - File system constants (F_OK, R_OK, W_OK, X_OK)
-- `flags` - File open flags
-- `modes` - File permission modes
-
----
-
-## Missing Functions ❌
+- `link`, `symlink`, `readlink`, `unlink`, `rename`, `truncate`
+- `copyFile` streams the source through `io.Copy`, so it does not load the file
+  into memory, and applies the source permission bits to the destination.
+- `cp` streams regular files, creates directories, and preserves symbolic links
+  as symbolic links (it does not dereference them).
+- `rm` (recursive and force options)
 
 ### Streams
-- `createReadStream` - Create readable file stream
-- `createWriteStream` - Create writable file stream
 
-### File Descriptor Operations (synchronous versions)
-- `fstat` - Get file stats from file descriptor (async)
-- `futimes` - Change file times via file descriptor (async)
-- `fchmod` - Change file mode via file descriptor (async)
-- `fchown` - Change file owner via file descriptor (async)
-- `ftruncate` - Truncate file via file descriptor (async)
-- `fsync` - Flush file descriptor to disk (async)
-- `fdatasync` - Flush file data to disk (async, no metadata)
+- `createReadStream(path, options)` returns a `Readable`.
+  Supported options: `flags`, `mode`, `start`, `end` (inclusive),
+  `highWaterMark`, `encoding`, `autoClose`, and `fd`.
+  `encoding` decodes each chunk to a string; a multi-byte character split across
+  chunks is not reassembled (the runtime has no `string_decoder` module).
+  The descriptor is opened lazily on the first `_read` (readable-stream v3 has no
+  `_construct`). `bytesRead` tracks progress; `open`, `ready`, `close`, `data`,
+  and `end` events are emitted. `autoClose: false` leaves the descriptor open.
+- `createWriteStream(path, options)` returns a `Writable`.
+  Supported options: `flags`, `mode`, `start`, `highWaterMark`, `encoding`,
+  `autoClose`, and `fd`. `bytesWritten` tracks progress; `open`, `ready`,
+  `finish`, and `close` events are emitted.
+- `ReadStream` reads fixed-size chunks bounded by `highWaterMark` (64 KiB by
+  default); `WriteStream` writes each chunk it is handed. Piping the two keeps
+  memory bounded for a file of any size. The `tests/fs-streams.test.ts` 100 MB
+  pipe test is the regression test for this.
+- When `fd` is supplied to `createReadStream` without `start`, reads use the
+  descriptor's current offset. When `start` is supplied, positioned reads are used.
 
-### File Descriptor Synchronous I/O
-- `readSync` - Synchronous read from file descriptor
-- `writeSync` - Synchronous write to file descriptor
-- `readv` - Scatter read (read into multiple buffers)
-- `writev` - Gather write (write from multiple buffers)
+### FileHandle
 
-### Hard Links
-- `link` - Create hard link (async)
-- `linkSync` - Create hard link (sync)
+`fs/promises.open()` returns a `FileHandle` with:
 
-### Modern Node.js APIs (v14.5.0+)
-- `cp` - Copy files/directories recursively (async)
-- `cpSync` - Copy files/directories recursively (sync)
-- `rm` - Remove files/directories recursively (async)
-- `rmSync` - Remove files/directories recursively (sync)
-- `opendir` - Open directory stream (async)
-- `readdir` stream-like API improvements
-- `openAsBlob` - Open file as Blob (async, Node.js v18.17.0+)
+- `fd`, `read`, `write`, `readFile`, `writeFile`, `stat`,
+  `chmod`, `chown`, `truncate`, `utimes`, `sync`, `datasync`, `close`
+- `readFile(options)` reads from the current position to EOF and returns a
+  `Buffer`, or a string when an encoding is given.
+- `writeFile(data, options)` writes strings, Buffers, or typed arrays from the
+  current position and loops until every byte is written.
+- `stat()` uses the same mode-derived predicates as `fs.stat()`.
 
-### Promises API
-- `fs.promises` namespace - All async operations in promises namespace
-  - `fs.promises.readFile`
-  - `fs.promises.writeFile`
-  - `fs.promises.mkdir`
-  - etc.
+## Not Implemented
 
-### Synchronous Versions
-Note: `fs.js` has a `makeSync()` function that attempts to create sync versions, but it uses `globalThis.op_sync` which may not work correctly. The following sync functions should be properly implemented:
-- `readFileSync` - Synchronous readFile
-- `writeFileSync` - Synchronous writeFile
-- `appendFileSync` - Synchronous appendFile
-- `mkdirSync` - Synchronous mkdir
-- `readdirSync` - Synchronous readdir
-- `rmdirSync` - Synchronous rmdir
-- `statSync` - Synchronous stat
-- `lstatSync` - Synchronous lstat
-- `unlinkSync` - Synchronous unlink
-- `renameSync` - Synchronous rename
-- `copyFileSync` - Synchronous copyFile
-- `chmodSync` - Synchronous chmod
-- `chownSync` - Synchronous chown
-- `utimesSync` - Synchronous utimes
-- `realpathSync` - Synchronous realpath
-- `symlinkSync` - Synchronous symlink
-- `readlinkSync` - Synchronous readlink
-- `truncateSync` - Synchronous truncate
-- `openSync` - Synchronous open
-- `closeSync` - Synchronous close
-- `mkdtempSync` - Synchronous mkdtemp
-- `accessSync` - Synchronous access
-- `existsSync` - Synchronous exists (deprecated but still exists)
+- `openAsBlob`
+- `watchFile`, `unwatchFile`, `statfs`
+- `Dir.readSync`, `Dir[Symbol.iterator]` (only async iteration is provided)
+- `copyFile` flags (`COPYFILE_EXCL`, `COPYFILE_FICLONE`, ...) and file timestamps
+- `cp` options other than `recursive` (`force`, `dereference`, `filter`,
+  `preserveTimestamps`, `verbatimSymlinks`); symlinks are always preserved
+- `opendir` `bufferSize` / `encoding` options
+- `FileHandle.createReadStream` / `FileHandle.createWriteStream`
+- Cross-chunk decoding for `createReadStream({ encoding })`; each chunk is decoded
+  independently, so split multi-byte characters can be mangled
+- Named imports from `fs/promises` (`import { readFile } from 'fs/promises'`);
+  use the default import or import from `fs`
+- Callback-style overloads for every function; a subset (for example
+  `readFile`, `writeFile`, `readdir`, `opendir`, `open`) accepts a final callback
+- Full Node.js error objects with `code`, `errno`, `syscall`, and `path` fields;
+  errors are plain `Error` instances whose message contains the Go error
 
-### Callback-based API
-While some functions support callbacks (like `readdir` and `readFile` in fs.js), the callback support is incomplete. All functions should support:
-- Promise-based API (current)
-- Callback-based API (fs(error, data) pattern)
-- Synchronous API
+## Tests
 
-### Additional Utilities
-- `constants` - Additional constants beyond F_OK, R_OK, W_OK, X_OK:
-  - `S_IFMT`, `S_IFREG`, `S_IFDIR`, `S_IFBLK`, etc. (file type masks)
-  - `O_RDONLY`, `O_WRONLY`, `O_RDWR`, `O_CREAT`, etc. (open flags as numbers)
-- Better flag constants (currently only string flags are exported)
-
-### Error Handling
-- Custom `fs` error classes (not just generic errors):
-  - `FSWatcher` - For watch operations
-  - Better error codes matching Node.js
-
----
-
-## Priority for Implementation
-
-### High Priority
-1. **Synchronous versions** - Critical for compatibility with Node.js ecosystem
-2. **Streams** (`createReadStream`, `createWriteStream`) - Essential for large files
-3. **File descriptor operations** - Complete the file descriptor API
-4. **fs.promises namespace** - Modern Node.js standard
-
-### Medium Priority
-5. **Modern APIs** (`cp`, `rm`, `opendir`) - Useful utilities
-6. **Hard links** (`link`, `linkSync`) - Less common but part of core API
-7. **Better callback support** - For full Node.js compatibility
-
-### Low Priority
-8. **Advanced file descriptor ops** (`readv`, `writev`) - Specialized use cases
-9. **Additional constants** - Nice to have for completeness
-10. **openAsBlob** - Very new API, lower compatibility requirement
-
----
-
-## Notes
-
-- The `makeSync()` function in `fs.js` attempts to auto-generate sync versions but relies on `globalThis.op_sync` which may not work correctly
-- Some functions like `rmdir` use `RemoveAll` which is more aggressive than Node.js `rmdir` (should be `Remove` for single dir, `rm` for recursive)
-- File watching implementation exists but may need EventEmitter integration
-- Constants, flags, and modes are exported but may not match Node.js exactly
-
+- `tests/fs.test.ts` - general fs operations
+- `tests/fs-fd.test.ts` - descriptor operations
+- `tests/fs-mkdir.test.ts`, `tests/fs-rmdir.test.ts`, `tests/fs-mkdtemp.test.ts`
+- `tests/fs-stat-type.test.ts` - mode-derived stat predicates
+- `tests/fs-streams.test.ts` - stream contents, ranges, errors, 100 MB bounded pipe
+- `tests/fs-dir.test.ts` - `opendir` / `Dir.read()` / async iteration
+- `tests/fs-filehandle.test.ts` - `FileHandle.readFile` / `writeFile` / `stat`
+- `tests/fs-copy.test.ts` - streaming `copyFile` and recursive `cp` with symlinks
+- `tests/fs-lchmod.test.ts` - `lchmod` never follows a symlink
+- `tests/fs-watch.test.ts` - `watch`

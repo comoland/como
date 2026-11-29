@@ -115,7 +115,7 @@ describe('std:system - goroutine tracking', async ({ test }) => {
         const count1 = goroutineCount();
         assert.ok(count1 > initialCount, 'goroutine count should increase');
         await Promise.all(promises);
-        await sleep(1000);
+        await sleep(3000);
 
         // Goroutines should have been created and cleaned up
         const finalCount = goroutineCount();

@@ -2,6 +2,7 @@ package node
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -86,6 +87,60 @@ func takeBorrowed(fd uintptr) (*os.File, bool) {
 		delete(borrowedFiles, fd)
 	}
 	return file, ok
+}
+
+// copyFileStream copies a regular file without loading it into memory.
+func copyFileStream(src, dst string, mode os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode.Perm())
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Chmod(dst, mode.Perm())
+}
+
+// copyTreeEntry copies one file, directory, or symlink from a tree.
+func copyTreeEntry(src, dst string, info os.FileInfo) error {
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(src)
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return os.Symlink(target, dst)
+	}
+
+	if info.IsDir() {
+		if dstInfo, err := os.Lstat(dst); err == nil && !dstInfo.IsDir() {
+			if err := os.Remove(dst); err != nil {
+				return err
+			}
+		}
+		return os.MkdirAll(dst, info.Mode().Perm())
+	}
+
+	// Replace an existing destination symlink instead of writing through it.
+	if dstInfo, err := os.Lstat(dst); err == nil && dstInfo.Mode()&os.ModeSymlink != 0 {
+		if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+
+	return copyFileStream(src, dst, info.Mode())
 }
 
 // getFileFromArg gets *os.File from either a string (handle ID) or int64 (raw fd)
@@ -467,13 +522,13 @@ func registerFS(ctx *js.Context) {
 					}
 
 					fileTypes[i] = map[string]interface{}{
-						"name":            entry.Name(),
-						"isDirectory":     info.Mode().IsDir(),
-						"isFile":          info.Mode().IsRegular(),
-						"isSymbolicLink":  (info.Mode() & os.ModeSymlink) != 0,
-						"size":            info.Size(),
-						"mode":            uint32(info.Mode()),
-						"modTime":         info.ModTime().UnixNano() / int64(time.Millisecond),
+						"name":           entry.Name(),
+						"isDirectory":    info.Mode().IsDir(),
+						"isFile":         info.Mode().IsRegular(),
+						"isSymbolicLink": (info.Mode() & os.ModeSymlink) != 0,
+						"size":           info.Size(),
+						"mode":           uint32(info.Mode()),
+						"modTime":        info.ModTime().UnixNano() / int64(time.Millisecond),
 					}
 				}
 				async.Resolve(fileTypes)
@@ -590,13 +645,12 @@ func registerFS(ctx *js.Context) {
 			return ctx.Throw("TypeError: Second argument to copyFile must be a string")
 		}
 		return ctx.Async(func(async js.Promise) {
-			data, err := os.ReadFile(src)
+			info, err := os.Stat(src)
 			if err != nil {
 				async.Reject(err.Error())
 				return
 			}
-			err = os.WriteFile(dst, data, 0644)
-			if err != nil {
+			if err := copyFileStream(src, dst, info.Mode()); err != nil {
 				async.Reject(err.Error())
 				return
 			}
@@ -1468,11 +1522,29 @@ func registerFS(ctx *js.Context) {
 			return ctx.Throw("TypeError: Second argument to lchmod must be a number")
 		}
 		return ctx.Async(func(async js.Promise) {
-			// lchmod requires syscall - may not be available on all platforms
-			err := os.Chmod(path, os.FileMode(mode))
-			// Note: os.Chmod follows symlinks, but lchmod shouldn't
-			// For proper lchmod, would need platform-specific syscall
+			info, err := os.Lstat(path)
 			if err != nil {
+				async.Reject(err.Error())
+				return
+			}
+
+			// A symlink is not the file it points at: never fall back to os.Chmod.
+			if info.Mode()&os.ModeSymlink != 0 {
+				err = unix.Fchmodat(unix.AT_FDCWD, path, uint32(mode), unix.AT_SYMLINK_NOFOLLOW)
+				if err != nil {
+					if errors.Is(err, syscall.ENOSYS) || errors.Is(err, syscall.ENOTSUP) ||
+						errors.Is(err, syscall.EINVAL) {
+						async.Reject("ENOSYS: lchmod is not supported for symbolic links on this platform")
+						return
+					}
+					async.Reject(err.Error())
+					return
+				}
+				async.Resolve(nil)
+				return
+			}
+
+			if err := os.Chmod(path, os.FileMode(mode)); err != nil {
 				async.Reject(err.Error())
 				return
 			}
@@ -1518,25 +1590,15 @@ func registerFS(ctx *js.Context) {
 					}
 
 					destPath := filepath.Join(dest, relPath)
-
-					if info.IsDir() {
-						return os.MkdirAll(destPath, info.Mode())
-					}
-
-					srcData, err := os.ReadFile(path)
-					if err != nil {
-						return err
-					}
-
-					return os.WriteFile(destPath, srcData, info.Mode())
+					return copyTreeEntry(path, destPath, info)
 				})
 				if err != nil {
 					async.Reject(err.Error())
 					return
 				}
 			} else {
-				// Non-recursive: just copy the file/dir
-				srcInfo, err := os.Stat(src)
+				// Non-recursive: a symlink is copied as a symlink, a directory is rejected.
+				srcInfo, err := os.Lstat(src)
 				if err != nil {
 					async.Reject(err.Error())
 					return
@@ -1547,13 +1609,12 @@ func registerFS(ctx *js.Context) {
 					return
 				}
 
-				data, err := os.ReadFile(src)
-				if err != nil {
-					async.Reject(err.Error())
-					return
+				// Match Node: a file copied into an existing directory lands inside it.
+				if destInfo, err := os.Stat(dest); err == nil && destInfo.IsDir() {
+					dest = filepath.Join(dest, filepath.Base(src))
 				}
-				err = os.WriteFile(dest, data, srcInfo.Mode())
-				if err != nil {
+
+				if err := copyTreeEntry(src, dest, srcInfo); err != nil {
 					async.Reject(err.Error())
 					return
 				}
@@ -1616,62 +1677,73 @@ func registerFS(ctx *js.Context) {
 		})
 	})
 
-	// Open directory stream
+	// Open directory stream: keep the *os.File so Dir.read() can pull one entry at a time.
 	m.Export("opendir", func(args js.Arguments) interface{} {
 		path, isString := args.Get(0).(string)
 		if !isString {
 			return ctx.Throw("TypeError: First argument to opendir must be a string")
 		}
 
-		var opts map[string]interface{}
-		if args.Len() > 1 {
-			if o, ok := args.Get(1).(map[string]interface{}); ok {
-				opts = o
-			}
-		}
-
 		return ctx.Async(func(async js.Promise) {
-			entries, err := os.ReadDir(path)
+			file, err := os.Open(path)
 			if err != nil {
 				async.Reject(err.Error())
 				return
 			}
 
-			withFileTypes := false
-			if opts != nil {
-				if wft, ok := opts["withFileTypes"].(bool); ok {
-					withFileTypes = wft
-				}
+			info, err := file.Stat()
+			if err != nil {
+				file.Close()
+				async.Reject(err.Error())
+				return
 			}
-
-			if withFileTypes {
-				fileTypes := make([]map[string]interface{}, len(entries))
-				for i, entry := range entries {
-					info, err := entry.Info()
-					if err != nil {
-						async.Reject(err.Error())
-						return
-					}
-
-					fileTypes[i] = map[string]interface{}{
-						"name":            entry.Name(),
-						"isDirectory":     info.Mode().IsDir(),
-						"isFile":          info.Mode().IsRegular(),
-						"isSymbolicLink":  (info.Mode() & os.ModeSymlink) != 0,
-						"size":            info.Size(),
-						"mode":            uint32(info.Mode()),
-						"modTime":         info.ModTime().UnixNano() / int64(time.Millisecond),
-					}
-				}
-				async.Resolve(fileTypes)
+			if !info.IsDir() {
+				file.Close()
+				async.Reject("ENOTDIR: Path is not a directory")
 				return
 			}
 
-			names := make([]string, len(entries))
-			for i, entry := range entries {
-				names[i] = entry.Name()
+			async.Resolve(fileHandleStore.createHandle(file))
+		})
+	})
+
+	// Read one directory entry from an opendir handle; null means end of directory.
+	m.Export("dirRead", func(args js.Arguments) interface{} {
+		id, isString := args.Get(0).(string)
+		if !isString {
+			return ctx.Throw("TypeError: First argument to dirRead must be a directory handle ID")
+		}
+
+		return ctx.Async(func(async js.Promise) {
+			file, err := fileHandleStore.getHandle(id)
+			if err != nil {
+				async.Reject(err.Error())
+				return
 			}
-			async.Resolve(names)
+
+			entries, err := file.ReadDir(1)
+			if err != nil && err != io.EOF {
+				async.Reject(err.Error())
+				return
+			}
+			if len(entries) == 0 {
+				async.Resolve(nil)
+				return
+			}
+
+			entry := entries[0]
+			info, err := entry.Info()
+			if err != nil {
+				async.Reject(err.Error())
+				return
+			}
+
+			async.Resolve(map[string]interface{}{
+				"name":    entry.Name(),
+				"mode":    uint32(info.Mode()),
+				"size":    info.Size(),
+				"modTime": info.ModTime().UnixNano() / int64(time.Millisecond),
+			})
 		})
 	})
 
