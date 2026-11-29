@@ -174,6 +174,11 @@ func NewReadWriterHandle(rw io.ReadWriter) string {
 }
 
 // ReleaseIOHandle removes the handle from the store and closes it if possible.
+// IsHandleNotFound reports a close or lookup of a handle that was already released.
+func IsHandleNotFound(err error) bool {
+	return errors.Is(err, errHandleNotFound)
+}
+
 func ReleaseIOHandle(id string) error {
 	if id == "" {
 		return errHandleNotFound

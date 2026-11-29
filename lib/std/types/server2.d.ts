@@ -73,7 +73,11 @@ declare module 'std:server2' {
      * Provides access to request data and methods
      */
     export interface Request {
-        /** Client IP address */
+        /**
+         * Client IP address.
+         * This is the socket host. `X-Forwarded-For` and `X-Real-Ip` are used only when
+         * the peer is listed in `trustedProxies`.
+         */
         ip: string;
         /** HTTP method (GET, POST, etc.) */
         method: string;
@@ -161,7 +165,7 @@ declare module 'std:server2' {
         /**
          * Listen for request events
          * @param event - Event name ("data" or "disconnect")
-         * @returns Promise that resolves when event occurs
+         * @returns Promise that resolves when event occurs. "data" resolves true when the request has a body.
          */
         on(event: 'data' | 'disconnect'): Promise<boolean>;
     }
@@ -258,6 +262,29 @@ declare module 'std:server2' {
     }
 
     /**
+     * Options for http(). Static files are served only when `staticDir` is set.
+     * Symlinks that resolve outside that directory are not served.
+     */
+    export interface ServerOptions {
+        /** Listen address, for example "127.0.0.1:8080" or ":8080" */
+        address: string;
+        /** Directory to serve. Omitted means no static files. */
+        staticDir?: string;
+        /** URL prefix for static files. Defaults to "/static/". */
+        staticPrefix?: string;
+        /**
+         * Maximum request body size in bytes.
+         * Defaults to 32 MiB. A negative value disables the limit.
+         */
+        maxBodySize?: number;
+        /**
+         * Peer addresses or CIDRs allowed to supply X-Forwarded-For and X-Real-Ip.
+         * Forwarded headers from any other peer are ignored.
+         */
+        trustedProxies?: string[];
+    }
+
+    /**
      * Server2 module interface
      * Main entry point for the std::server2 module
      */
@@ -278,6 +305,7 @@ declare module 'std:server2' {
          * ```
          */
         http(port: string, handler: RequestHandler): Server;
+        http(options: ServerOptions, handler: RequestHandler): Server;
     }
 
     /**

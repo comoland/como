@@ -229,7 +229,7 @@ func registerIo(ctx *js.Context) {
 			return ctx.Throw("handle id must be a non-empty string")
 		}
 
-		if err := iohandle.ReleaseIOHandle(handleID); err != nil {
+		if err := iohandle.ReleaseIOHandle(handleID); err != nil && !iohandle.IsHandleNotFound(err) {
 			return ctx.Throw(err.Error())
 		}
 

@@ -1,28 +1,24 @@
 package std
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
-	"sync"
 
 	"github.com/comoland/como/js"
 )
 
-func readUserIP2(r *http.Request) string {
-	IPAddress := r.Header.Get("X-Real-Ip")
-	if IPAddress == "" {
-		IPAddress = r.Header.Get("X-Forwarded-For")
-	}
-
-	if IPAddress == "" {
-		IPAddress = r.RemoteAddr
-	}
-
-	return IPAddress
+type server2Options struct {
+	Address        string   `mapstructure:"address"`
+	StaticDir      string   `mapstructure:"staticDir"`
+	StaticPrefix   string   `mapstructure:"staticPrefix"`
+	MaxBodySize    int64    `mapstructure:"maxBodySize"`
+	TrustedProxies []string `mapstructure:"trustedProxies"`
 }
 
 type nopFlusher struct{}
@@ -30,22 +26,39 @@ type nopFlusher struct{}
 func (nopFlusher) Flush() {}
 
 func initHTTP(ctx *js.Context) {
-	var err error
-
 	p := ctx.NewModule("std::server2.go")
 	p.Export("http", func(args js.Arguments) any {
-		port, ok := args.Get(0).(string)
-		if !ok {
-			return ctx.Throw("TypeError: listen address must be a string")
+		opts, err := parseServer2Options(args)
+		if err != nil {
+			return ctx.Throw(err.Error())
+		}
+
+		trusted, err := parseTrustedProxies(opts.TrustedProxies)
+		if err != nil {
+			return ctx.Throw(err.Error())
 		}
 
 		ctx.Ref()
 		fn := args.GetValue(1).Dup()
+		baseCtx, cancel := context.WithCancel(context.Background())
+		maxBody := opts.MaxBodySize
 
 		mux := http.NewServeMux()
-		var mx sync.Mutex
+		if dir := strings.TrimSpace(opts.StaticDir); dir != "" {
+			prefix := opts.StaticPrefix
+			if strings.TrimSpace(prefix) == "" {
+				prefix = defaultStaticPrefix
+			}
+			if !strings.HasPrefix(prefix, "/") {
+				prefix = "/" + prefix
+			}
+			if !strings.HasSuffix(prefix, "/") {
+				prefix += "/"
+			}
+			mux.Handle(prefix, http.StripPrefix(prefix, http.FileServer(boundedDir(dir))))
+		}
+
 		mux.HandleFunc("/", func(w http.ResponseWriter, req *http.Request) {
-			mx.Lock()
 			flusher, ok := w.(http.Flusher)
 			if !ok {
 				flusher = nopFlusher{}
@@ -53,24 +66,39 @@ func initHTTP(ctx *js.Context) {
 
 			resEnded := false
 			isBodyRead := false
+			message := make(chan []byte, 1)
+
+			sendMessage := func(payload []byte) {
+				select {
+				case message <- payload:
+				case <-req.Context().Done():
+				}
+			}
 
 			readBody := func() ([]byte, error) {
-				var bosyData []byte
 				if isBodyRead {
 					return nil, errors.New("request body already consumed")
 				}
 
 				isBodyRead = true
 				defer req.Body.Close()
-				bosyData, err = io.ReadAll(req.Body)
-				return bosyData, err
-			}
+				if maxBody < 0 {
+					return io.ReadAll(req.Body)
+				}
 
-			message := make(chan []byte, 1)
+				data, readErr := io.ReadAll(io.LimitReader(req.Body, maxBody+1))
+				if readErr != nil {
+					return nil, readErr
+				}
+				if int64(len(data)) > maxBody {
+					return nil, errBodyTooLarge
+				}
+				return data, nil
+			}
 
 			request := map[string]any{
 				// "id":       int64(req.ID()),
-				"ip":     readUserIP2(req),
+				"ip":     clientIP(req, trusted),
 				"method": req.Method,
 				"uri":    req.RequestURI,
 				"path":   req.URL.Path,
@@ -284,6 +312,10 @@ func initHTTP(ctx *js.Context) {
 					promise := ctx.NewPromise()
 					switch event {
 					case "data":
+						hasBody := req.ContentLength != 0
+						go func() {
+							promise.Resolve(hasBody)
+						}()
 					case "disconnect":
 						go func() {
 							<-req.Context().Done()
@@ -299,6 +331,10 @@ func initHTTP(ctx *js.Context) {
 
 			response := map[string]interface{}{
 				"redirect": func(args js.Arguments) interface{} {
+					if resEnded {
+						return nil
+					}
+
 					url := args.GetString(0)
 
 					code, ok := args.GetNumber(1)
@@ -306,8 +342,9 @@ func initHTTP(ctx *js.Context) {
 						code = 303
 					}
 
+					resEnded = true
 					http.Redirect(w, req, url, int(code))
-					message <- []byte("")
+					sendMessage(nil)
 					return nil
 				},
 				"status": func(args js.Arguments) interface{} {
@@ -426,11 +463,11 @@ func initHTTP(ctx *js.Context) {
 					case string:
 						b = []byte(val)
 					default:
-						go func() { message <- []byte("") }()
 						return ctx.Throw("Response Body type unknown")
 					}
 
-					message <- b
+					resEnded = true
+					sendMessage(b)
 					return nil
 				},
 				"body2": func(args js.Arguments) any {
@@ -438,36 +475,32 @@ func initHTTP(ctx *js.Context) {
 						return nil
 					}
 
-					val := args.Get(0)
-					d := args.GetValue(0).Dup()
-					p := ctx.Async(func(async js.Promise) {
-						switch val2 := val.(type) {
-						case []byte:
-							w.Write(val2)
-						case string:
-							w.Write([]byte(val2))
-						default:
-							async.Reject("Response Body type unknown")
-							go func() { message <- []byte("") }()
-							return
+					switch val := args.Get(0).(type) {
+					case []byte:
+						if _, err := w.Write(val); err != nil {
+							return ctx.Throw(err.Error())
 						}
+					case string:
+						if _, err := w.Write([]byte(val)); err != nil {
+							return ctx.Throw(err.Error())
+						}
+					default:
+						return ctx.Throw("Response Body type unknown")
+					}
 
-						flusher.Flush()
-						async.Resolve(nil)
-					})
-
-					p.Finally(func(args js.Arguments) any {
-						d.Free()
-						return nil
-					})
-
-					return p
+					flusher.Flush()
+					promise := ctx.NewPromise()
+					go func() {
+						promise.Resolve(nil)
+					}()
+					return promise
 				},
 				"end": func(args js.Arguments) any {
 					if resEnded {
 						return nil
 					}
-					message <- []byte("")
+					resEnded = true
+					sendMessage(nil)
 					return nil
 				},
 			}
@@ -479,40 +512,79 @@ func initHTTP(ctx *js.Context) {
 				}
 
 				fn.Call(m)
-				mx.Unlock()
 			}
 
-			res := <-message
-			resEnded = true
-			if len(res) > 0 {
-				w.Write(res)
+			var payload []byte
+			select {
+			case payload = <-message:
+			case <-req.Context().Done():
+				return
+			}
+			if len(payload) > 0 {
+				_, _ = w.Write(payload)
 			}
 		})
 
-		dir := http.Dir("./static")
-		fs := http.FileServer(dir)
-		mux.Handle("/static/", http.StripPrefix("/static/", fs))
+		listener, err := net.Listen("tcp", opts.Address)
+		if err != nil {
+			cancel()
+			fn.Free()
+			ctx.UnRef()
+			return ctx.Throw(err.Error())
+		}
 
-		server := &http.Server{Addr: port, Handler: mux}
+		server := &http.Server{
+			Addr:    opts.Address,
+			Handler: mux,
+			BaseContext: func(net.Listener) context.Context {
+				return baseCtx
+			},
+		}
 		go func() {
-			err := server.ListenAndServe()
+			err := server.Serve(listener)
 			ctx.Channel <- func() {
 				fn.Free()
 				ctx.UnRef()
-				if err != nil && err != http.ErrServerClosed {
+				if err != nil && !errors.Is(err, http.ErrServerClosed) {
 					ctx.Throw2(err.Error())
 				}
 			}
 		}()
 
-		// go http.ListenAndServe(port, nil)
-		// var ctxShutdown, cancel = context.WithCancel(context.Background())
-
 		return map[string]interface{}{
 			"close": func(args js.Arguments) interface{} {
-				server.Close()
+				cancel()
+				_ = server.Close()
 				return nil
 			},
 		}
 	})
+}
+
+func parseServer2Options(args js.Arguments) (server2Options, error) {
+	opts := server2Options{MaxBodySize: defaultMaxBodySize}
+	if args.Len() == 0 {
+		return opts, errors.New("TypeError: listen address must be a string")
+	}
+
+	switch val := args.Get(0).(type) {
+	case string:
+		opts.Address = val
+	case map[string]interface{}:
+		if err := args.GetMap(0, &opts, js.FieldHooks{
+			"MaxBodySize": coerceInt64,
+		}); err != nil {
+			return server2Options{}, err
+		}
+		if opts.MaxBodySize == 0 {
+			opts.MaxBodySize = defaultMaxBodySize
+		}
+	default:
+		return server2Options{}, errors.New("TypeError: listen address must be a string")
+	}
+
+	if strings.TrimSpace(opts.Address) == "" {
+		return server2Options{}, errors.New("TypeError: listen address must be a string")
+	}
+	return opts, nil
 }

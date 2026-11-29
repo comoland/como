@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,16 +22,21 @@ import (
 const (
 	defaultServerAddress     = ":3000"
 	defaultStaticPrefix      = "/static/"
+	defaultMaxBodySize       = 32 << 20
 	requestChannelBufferSize = 128 // Increased to reduce blocking on high concurrency
 )
 
+var errBodyTooLarge = errors.New("request body exceeds maxBodySize")
+
 type serverOptions struct {
-	Address      string `mapstructure:"address"`
-	StaticDir    string `mapstructure:"staticDir"`
-	StaticPrefix string `mapstructure:"staticPrefix"`
-	ReadTimeout  int    `mapstructure:"readTimeout"`
-	WriteTimeout int    `mapstructure:"writeTimeout"`
-	IdleTimeout  int    `mapstructure:"idleTimeout"`
+	Address        string   `mapstructure:"address"`
+	StaticDir      string   `mapstructure:"staticDir"`
+	StaticPrefix   string   `mapstructure:"staticPrefix"`
+	ReadTimeout    int      `mapstructure:"readTimeout"`
+	WriteTimeout   int      `mapstructure:"writeTimeout"`
+	IdleTimeout    int      `mapstructure:"idleTimeout"`
+	MaxBodySize    int64    `mapstructure:"maxBodySize"`
+	TrustedProxies []string `mapstructure:"trustedProxies"`
 }
 
 type httpServer struct {
@@ -39,7 +47,9 @@ type httpServer struct {
 	requests  chan *serverRequest
 	shutdown  chan struct{}
 	closing   atomic.Bool
-	wg        sync.WaitGroup
+	cancel    context.CancelFunc
+	maxBody   int64
+	trusted   []*net.IPNet
 	staticDir string
 }
 
@@ -174,11 +184,19 @@ func registerServer(ctx *js.Context) {
 		}
 
 		return ctx.Async(func(async js.Promise) {
+			if server.closing.Load() {
+				async.Resolve(nil)
+				return
+			}
+
 			select {
 			case <-server.shutdown:
 				async.Resolve(nil)
 			case req, ok := <-server.requests:
-				if !ok || req == nil {
+				if !ok || req == nil || server.closing.Load() || req.closed.Load() {
+					if req != nil {
+						req.abandon()
+					}
 					async.Resolve(nil)
 					return
 				}
@@ -354,7 +372,9 @@ func parseServerOptions(ctx *js.Context, args js.Arguments) (serverOptions, erro
 			opts.Address = val
 		}
 	case map[string]interface{}:
-		if err := args.GetMap(0, &opts); err != nil {
+		if err := args.GetMap(0, &opts, js.FieldHooks{
+			"MaxBodySize": coerceInt64,
+		}); err != nil {
 			return serverOptions{}, err
 		}
 	default:
@@ -369,14 +389,27 @@ func parseServerOptions(ctx *js.Context, args js.Arguments) (serverOptions, erro
 		opts.StaticPrefix = defaultStaticPrefix
 	}
 
+	if opts.MaxBodySize == 0 {
+		opts.MaxBodySize = defaultMaxBodySize
+	}
+
 	return opts, nil
 }
 
 func newHTTPServer(ctx *js.Context, opts serverOptions) (*httpServer, error) {
+	trusted, err := parseTrustedProxies(opts.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
+
+	baseCtx, cancel := context.WithCancel(context.Background())
 	instance := &httpServer{
 		ctx:       ctx,
 		requests:  make(chan *serverRequest, requestChannelBufferSize),
 		shutdown:  make(chan struct{}),
+		cancel:    cancel,
+		maxBody:   opts.MaxBodySize,
+		trusted:   trusted,
 		staticDir: strings.TrimSpace(opts.StaticDir),
 	}
 
@@ -385,16 +418,22 @@ func newHTTPServer(ctx *js.Context, opts serverOptions) (*httpServer, error) {
 
 	if instance.staticDir != "" {
 		prefix := opts.StaticPrefix
+		if !strings.HasPrefix(prefix, "/") {
+			prefix = "/" + prefix
+		}
 		if !strings.HasSuffix(prefix, "/") {
 			prefix += "/"
 		}
-		staticHandler := http.StripPrefix(prefix, http.FileServer(http.Dir(instance.staticDir)))
+		staticHandler := http.StripPrefix(prefix, http.FileServer(boundedDir(instance.staticDir)))
 		mux.Handle(prefix, staticHandler)
 	}
 
 	httpServer := &http.Server{
 		Addr:    opts.Address,
 		Handler: mux,
+		BaseContext: func(net.Listener) context.Context {
+			return baseCtx
+		},
 	}
 
 	if opts.ReadTimeout > 0 {
@@ -413,6 +452,7 @@ func newHTTPServer(ctx *js.Context, opts serverOptions) (*httpServer, error) {
 
 	listener, err := net.Listen("tcp", opts.Address)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 
@@ -438,52 +478,67 @@ func newHTTPServer(ctx *js.Context, opts serverOptions) (*httpServer, error) {
 }
 
 func (server *httpServer) handleRequest(w http.ResponseWriter, req *http.Request) {
-	select {
-	case <-server.shutdown:
+	if server.closing.Load() {
 		http.Error(w, "server shutting down", http.StatusServiceUnavailable)
 		return
-	default:
 	}
 
-	server.wg.Add(1)
-	defer server.wg.Done()
+	if server.maxBody > 0 && req.Body != nil {
+		req.Body = &maxBodyReader{rc: req.Body, limit: server.maxBody}
+	}
 
 	request := newServerRequest(server, w, req)
 	globalRequests.add(request)
+	if server.closing.Load() {
+		request.abandon()
+		return
+	}
 
 	select {
 	case server.requests <- request:
 		<-request.done
 	case <-server.shutdown:
-		request.complete()
-		http.Error(w, "server shutting down", http.StatusServiceUnavailable)
+		request.abandon()
 	case <-req.Context().Done():
-		request.complete()
+		request.abandon()
 	}
 }
 
 func (server *httpServer) close() error {
-	if server.closing.Load() {
-		return nil
-	}
-
 	if !server.closing.CompareAndSwap(false, true) {
 		return nil
 	}
 
-	close(server.shutdown)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	err := server.server.Shutdown(ctx)
-	if server.listener != nil {
-		_ = server.listener.Close()
+	if server.cancel != nil {
+		server.cancel()
 	}
-	server.wg.Wait()
-	close(server.requests)
+	close(server.shutdown)
+	server.failInFlight()
 
-	return err
+	if server.server == nil {
+		return nil
+	}
+
+	err := server.server.Close()
+	if err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+		return err
+	}
+	return nil
+}
+
+func (server *httpServer) failInFlight() {
+	globalRequests.mu.Lock()
+	pending := make([]*serverRequest, 0)
+	for _, req := range globalRequests.items {
+		if req != nil && req.server == server {
+			pending = append(pending, req)
+		}
+	}
+	globalRequests.mu.Unlock()
+
+	for _, req := range pending {
+		req.abandon()
+	}
 }
 
 func (server *httpServer) address() string {
@@ -517,9 +572,9 @@ func newServerRequest(server *httpServer, w http.ResponseWriter, req *http.Reque
 	go func() {
 		select {
 		case <-req.Context().Done():
-			request.complete()
+			request.abandon()
 		case <-server.shutdown:
-			request.complete()
+			request.abandon()
 		case <-request.done:
 		}
 	}()
@@ -533,7 +588,18 @@ func (req *serverRequest) complete() {
 	}
 
 	req.response.markComplete()
+	req.release()
+}
 
+func (req *serverRequest) abandon() {
+	if !req.closed.CompareAndSwap(false, true) {
+		return
+	}
+
+	req.release()
+}
+
+func (req *serverRequest) release() {
 	if id := req.bodyHandle; id != "" {
 		req.bodyHandle = ""
 		_ = iohandle.ReleaseIOHandle(id)
@@ -598,6 +664,7 @@ func buildRequestPayload(req *serverRequest) map[string]interface{} {
 		"path":         req.req.URL.Path,
 		"queryString":  req.req.URL.RawQuery,
 		"remoteAddr":   req.req.RemoteAddr,
+		"ip":           clientIP(req.req, req.server.trusted),
 		"headers":      headers,
 		"query":        queryValues,
 		"bodyHandle":   req.bodyHandle,
@@ -696,6 +763,176 @@ func (adapter *responseAdapter) commitLocked() {
 
 	adapter.writer.WriteHeader(status)
 	adapter.committed = true
+}
+
+func coerceInt64(v interface{}) (interface{}, error) {
+	switch n := v.(type) {
+	case int64:
+		return n, nil
+	case int:
+		return int64(n), nil
+	case int32:
+		return int64(n), nil
+	case float64:
+		return int64(n), nil
+	case float32:
+		return int64(n), nil
+	default:
+		return nil, fmt.Errorf("expected a number, got %T", v)
+	}
+}
+
+func parseTrustedProxies(values []string) ([]*net.IPNet, error) {
+	nets := make([]*net.IPNet, 0, len(values))
+	for _, raw := range values {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+
+		if strings.Contains(raw, "/") {
+			_, network, err := net.ParseCIDR(raw)
+			if err != nil {
+				return nil, fmt.Errorf("invalid trusted proxy %q", raw)
+			}
+			nets = append(nets, network)
+			continue
+		}
+
+		ip := net.ParseIP(raw)
+		if ip == nil {
+			return nil, fmt.Errorf("invalid trusted proxy %q", raw)
+		}
+		if v4 := ip.To4(); v4 != nil {
+			ip = v4
+		}
+		bits := 8 * len(ip)
+		nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+	}
+	return nets, nil
+}
+
+func clientIP(r *http.Request, trusted []*net.IPNet) string {
+	host := remoteHost(r.RemoteAddr)
+	if len(trusted) == 0 || !ipInNets(host, trusted) {
+		return host
+	}
+
+	if real := strings.TrimSpace(r.Header.Get("X-Real-Ip")); real != "" {
+		return remoteHost(real)
+	}
+
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		first := strings.TrimSpace(strings.Split(forwarded, ",")[0])
+		if first != "" {
+			return remoteHost(first)
+		}
+	}
+
+	return host
+}
+
+func remoteHost(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	return host
+}
+
+func ipInNets(host string, nets []*net.IPNet) bool {
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	for _, network := range nets {
+		if network != nil && network.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// boundedDir serves files from a directory and refuses a symlink that resolves outside it.
+type boundedDir string
+
+func (d boundedDir) Open(name string) (http.File, error) {
+	file, err := openWithinRoot(string(d), name)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, os.ErrNotExist
+		}
+		return nil, err
+	}
+	return file, nil
+}
+
+func openWithinRoot(root, name string) (*os.File, error) {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+
+	cleaned := path.Clean("/" + name)
+
+	full := root
+	rel := strings.TrimPrefix(cleaned, "/")
+	if rel != "" {
+		full = filepath.Join(root, filepath.FromSlash(rel))
+	}
+
+	resolved, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err = filepath.Abs(resolved)
+	if err != nil {
+		return nil, err
+	}
+	if !pathInside(root, resolved) {
+		return nil, os.ErrNotExist
+	}
+
+	return os.Open(resolved)
+}
+
+func pathInside(root, candidate string) bool {
+	rel, err := filepath.Rel(root, candidate)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+type maxBodyReader struct {
+	rc    io.ReadCloser
+	limit int64
+	n     int64
+}
+
+func (m *maxBodyReader) Read(p []byte) (int, error) {
+	if m.n > m.limit {
+		return 0, errBodyTooLarge
+	}
+
+	remain := m.limit - m.n + 1
+	if int64(len(p)) > remain {
+		p = p[:remain]
+	}
+
+	n, err := m.rc.Read(p)
+	m.n += int64(n)
+	if m.n > m.limit {
+		return n, errBodyTooLarge
+	}
+	return n, err
+}
+
+func (m *maxBodyReader) Close() error {
+	return m.rc.Close()
 }
 
 func (adapter *responseAdapter) Write(p []byte) (int, error) {
