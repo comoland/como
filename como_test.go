@@ -22,10 +22,10 @@ import (
 var public embed.FS
 
 func TestHeaders(t *testing.T) {
-	Loop, ctx := core.Como("")
-
-	// Test Headers constructor
+	// Test Headers constructor. The JS web layer is installed by main.js,
+	// which lib.NewContext deliberately does not load on its own.
 	code := `
+		await import("main");
 		const headers = new Headers({
 			'Content-Type': 'application/json',
 			'X-Custom': 'value'
@@ -47,7 +47,7 @@ func TestHeaders(t *testing.T) {
 		globalThis.result = result;
 	`
 
-	ctx.Eval(code)
+	Loop, ctx := core.ComoStr("headers-test.js", code)
 
 	// Wait for the response and verify headers
 	Loop(func() {

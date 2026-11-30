@@ -63,6 +63,38 @@ describe('Response', async ({ test }) => {
         assert.ok(err instanceof Error);
     });
 
+    test('exposes a ReadableStream body and reads stream bodies', async () => {
+        const direct = new Response('stream-body');
+        assert.instance(direct.body, ReadableStream);
+
+        const stream = new ReadableStream({
+            start(controller) {
+                const encoder = new TextEncoder();
+                controller.enqueue(encoder.encode('streamed '));
+                controller.enqueue(encoder.encode('body'));
+                controller.close();
+            }
+        });
+        const res = new Response(stream);
+        assert.instance(res.body, ReadableStream);
+        assert.is(await res.text(), 'streamed body');
+        assert.is(res.bodyUsed, true);
+    });
+
+    test('clone tees a stream body', async () => {
+        const stream = new ReadableStream({
+            start(controller) {
+                controller.enqueue(new TextEncoder().encode('stream-clone'));
+                controller.close();
+            }
+        });
+        const original = new Response(stream);
+        const cloned = original.clone();
+
+        assert.is(await original.text(), 'stream-clone');
+        assert.is(await cloned.text(), 'stream-clone');
+    });
+
     test('Response.error()', () => {
         const res = Response.error();
         assert.is(res.type, 'error');

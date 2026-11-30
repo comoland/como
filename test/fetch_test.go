@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/comoland/como/core"
-	"github.com/comoland/como/js"
 )
 
 func TestFetch(t *testing.T) {
@@ -19,7 +19,7 @@ func TestFetch(t *testing.T) {
 		switch r.URL.Path {
 		case "/test":
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]string{"message": "test response"})
+			json.NewEncoder(w).Encode(map[string]interface{}{"message": "test response"})
 		case "/redirect":
 			http.Redirect(w, r, "/test", http.StatusFound)
 		case "/error":
@@ -34,10 +34,6 @@ func TestFetch(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	// Create a new context
-	Loop, ctx := core.Como("")
-	defer ctx.Free()
-
 	// Test cases
 	tests := []struct {
 		name     string
@@ -51,7 +47,7 @@ func TestFetch(t *testing.T) {
 			options: map[string]interface{}{
 				"method": "GET",
 			},
-			expected: map[string]string{"message": "test response"},
+			expected: map[string]interface{}{"message": "test response"},
 		},
 		{
 			name: "POST request",
@@ -60,7 +56,7 @@ func TestFetch(t *testing.T) {
 				"method": "POST",
 				"body":   "test body",
 			},
-			expected: map[string]string{"message": "test response"},
+			expected: map[string]interface{}{"message": "test response"},
 		},
 		{
 			name: "Redirect",
@@ -68,7 +64,7 @@ func TestFetch(t *testing.T) {
 			options: map[string]interface{}{
 				"redirect": "follow",
 			},
-			expected: map[string]string{"message": "test response"},
+			expected: map[string]interface{}{"message": "test response"},
 		},
 		{
 			name: "Error response",
@@ -89,9 +85,13 @@ func TestFetch(t *testing.T) {
 	}
 
 	for _, tt := range tests {
+		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
-			// Execute the fetch request
-			ctx.Eval(fmt.Sprintf(`
+			// Create the context on the goroutine that will use it. core.Como
+			// frees the context when the loop finishes, so this must be the
+			// only owner.
+			script := fmt.Sprintf(`
+				await import("main");
 				fetch("%s", %s)
 					.then(res => res.text())
 					.then(text => {
@@ -105,25 +105,27 @@ func TestFetch(t *testing.T) {
 					.catch(err => {
 						globalThis.result = err;
 					});
-			`, tt.url, toJSON(tt.options)))
+			`, tt.url, toJSON(tt.options))
 
-			// Wait for the response
-			Loop(func() {
-				result := ctx.GlobalObject().Get("result")
-				if result != tt.expected {
+			loop, ctx := core.ComoStr("fetch-test.js", script)
+			if err := loop(func() {
+				global := ctx.GlobalObject()
+				defer global.Free()
+				result := global.Get("result")
+				if !reflect.DeepEqual(result, tt.expected) {
 					t.Errorf("expected %v, got %v", tt.expected, result)
 				}
-			})
+			}); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
 
 func TestHeaders(t *testing.T) {
-	Loop, ctx := core.Como("")
-	defer ctx.Free()
-
-	// Test Headers constructor
+	// Test Headers constructor. The JS web layer is installed by main.js.
 	code := `
+		await import("main");
 		const headers = new Headers({
 			'Content-Type': 'application/json',
 			'X-Custom': 'value'
@@ -145,22 +147,27 @@ func TestHeaders(t *testing.T) {
 		globalThis.result = result;
 	`
 
-	ctx.Eval(code)
+	Loop, ctx := core.ComoStr("headers-test.js", code)
 
 	// Wait for the response and verify headers
 	Loop(func() {
-		result := ctx.GlobalObject().Get("result").(js.Value)
-		hasContentType := result.Get("hasContentType").(js.Value)
+		global := ctx.GlobalObject()
+		defer global.Free()
+		result := global.GetValue("result")
+		defer result.Free()
+
+		hasContentType := result.GetValue("hasContentType")
+		defer hasContentType.Free()
 		if !hasContentType.IsBool() || hasContentType.String() != "true" {
 			t.Error("Expected Content-Type header to exist")
 		}
-		if result.Get("getContentType").(js.Value).String() != "application/json" {
+		if result.Get("getContentType") != "application/json" {
 			t.Error("Expected Content-Type to be application/json")
 		}
-		if result.Get("getCustom").(js.Value).String() != "value, value2" {
+		if result.Get("getCustom") != "value, value2" {
 			t.Error("Expected X-Custom to be value, value2")
 		}
-		if result.Get("getNew").(js.Value).String() != "new-value" {
+		if result.Get("getNew") != "new-value" {
 			t.Error("Expected X-New to be new-value")
 		}
 	})
@@ -187,10 +194,12 @@ func TestFormData(t *testing.T) {
 	`
 
 	Loop, ctx := core.ComoStr("test-formdata.js", code)
-	defer ctx.Free()
 
 	Loop(func() {
-		result := ctx.GlobalObject().GetValue("result")
+		global := ctx.GlobalObject()
+		defer global.Free()
+		result := global.GetValue("result")
+		defer result.Free()
 		if result.IsUndefined() || result.IsNull() {
 			return
 		}

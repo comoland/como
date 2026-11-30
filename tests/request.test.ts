@@ -100,6 +100,31 @@ describe('Request', async ({ test }) => {
         assert.ok(basePayload.ok);
     });
 
+    test('constructs from an existing Request with overrides', async () => {
+        const base = new Request('https://example.com/items', {
+            method: 'POST',
+            headers: { 'X-Base': '1' },
+            body: 'base-body'
+        });
+
+        const overridden = new Request(base, {
+            method: 'PUT',
+            headers: { 'X-Override': '2' }
+        });
+
+        assert.is(overridden.url, base.url);
+        assert.is(overridden.method, 'PUT');
+        assert.is(overridden.headers.get('x-override'), '2');
+        assert.is(overridden.headers.get('x-base'), null);
+        assert.is(await overridden.text(), 'base-body');
+
+        const replaced = new Request(base, { body: 'next-body' });
+        assert.is(replaced.method, 'POST');
+        assert.is(await replaced.text(), 'next-body');
+
+        assert.throws(() => new Request(base, { method: 'GET' }));
+    });
+
     test('Blob bodies use the Blob implementation', async () => {
         const blob = new Blob(['blob-body'], { type: 'text/plain' });
         const req = new Request('https://example.com/blob', {

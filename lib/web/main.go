@@ -10,7 +10,6 @@ func Register(ctx *js.Context) {
 	registerURL(ctx)
 	registerTextEncoder(ctx)
 	registerRequest(ctx)
-	registerResponse(ctx)
 	registerFetch(ctx)
 	registerCrypto(ctx)
 }

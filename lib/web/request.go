@@ -393,6 +393,7 @@ func registerRequest(ctx *js.Context) {
 			"keepalive":   record.keepalive,
 			"bodyUsed":    record.bodyUsed,
 			"hasBody":     record.hasBody(),
+			"bodyKind":    record.bodyKind,
 			"contentType": record.contentType,
 		}
 	})

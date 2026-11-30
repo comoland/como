@@ -1,5 +1,6 @@
 import { describe, assert } from 'como:test';
 import server2 from 'std:server2';
+import { createServer, ServerRequest, ServerResponse } from 'std:server';
 
 describe('fetch basics', async ({ test }) => {
     test('fetch requests', async () => {
@@ -168,6 +169,142 @@ describe('fetch basics', async ({ test }) => {
             throw e;
         } finally {
             server.close();
+        }
+    });
+
+    test('returns a Response, aborts, and enforces maxBodySize', async () => {
+        let cookieHeader: string | null = null;
+        const server = createServer(
+            { address: '127.0.0.1:0' },
+            async (req: ServerRequest, res: ServerResponse) => {
+                switch (req.path) {
+                    case '/ok':
+                        await res.end('ok');
+                        return;
+                    case '/big':
+                        await res.end('0123456789');
+                        return;
+                    case '/set-cookie':
+                        res.appendHeader('Set-Cookie', 'session=abc; Path=/');
+                        await res.end('set');
+                        return;
+                    case '/read-cookie':
+                        cookieHeader = req.headers.get('cookie');
+                        await res.end(cookieHeader ?? '');
+                        return;
+                    case '/no-content':
+                        res.status(204);
+                        await res.end();
+                        return;
+                    case '/slow':
+                        await new Promise(resolve => setTimeout(resolve, 500));
+                        try {
+                            await res.end('slow');
+                        } catch {
+                            // The client aborted and the server closed the response.
+                        }
+                        return;
+                    case '/stream-abort':
+                        await res.write('first');
+                        await new Promise(resolve => setTimeout(resolve, 200));
+                        try {
+                            await res.end('second');
+                        } catch {
+                            // The client aborted and the server closed the response.
+                        }
+                        return;
+                    default:
+                        res.status(404);
+                        await res.end('');
+                }
+            }
+        );
+
+        await server.listen();
+        const base = `http://${server.address}`;
+
+        try {
+            const response = await fetch(`${base}/ok`);
+            assert.instance(response, Response);
+            assert.is(response.bodyUsed, false);
+            assert.equal(await response.text(), 'ok');
+            assert.is(response.bodyUsed, true);
+
+            const noContent = await fetch(`${base}/no-content`);
+            assert.instance(noContent, Response);
+            assert.equal(noContent.status, 204);
+            assert.is(noContent.body, null);
+            assert.equal(await noContent.text(), '');
+
+            const request = new Request(`${base}/ok`, { method: 'POST', body: 'payload' });
+            const requestResponse = await fetch(request);
+            assert.is(request.bodyUsed, true, 'fetch should consume the request body');
+            assert.equal(await requestResponse.text(), 'ok');
+
+            const controller = new AbortController();
+            const aborted = fetch(`${base}/slow`, { signal: controller.signal });
+            setTimeout(() => controller.abort(), 20);
+            let abortError: any = null;
+            try {
+                await aborted;
+            } catch (error) {
+                abortError = error;
+            }
+            assert.ok(abortError instanceof Error, 'aborted fetch should reject with an Error');
+            assert.is(abortError.name, 'AbortError');
+
+            const alreadyAborted = new AbortController();
+            alreadyAborted.abort();
+            let preAbortedError: any = null;
+            try {
+                await fetch(`${base}/ok`, { signal: alreadyAborted.signal });
+            } catch (error) {
+                preAbortedError = error;
+            }
+            assert.is(preAbortedError?.name, 'AbortError');
+
+            const streamAbort = new AbortController();
+            const streaming = await fetch(`${base}/stream-abort`, { signal: streamAbort.signal });
+            const streamingReader = streaming.body.getReader();
+            const firstChunk = await streamingReader.read();
+            assert.equal(new TextDecoder().decode(firstChunk.value), 'first');
+            streamAbort.abort();
+            let streamAbortError: any = null;
+            try {
+                await streamingReader.read();
+            } catch (error) {
+                streamAbortError = error;
+            }
+            assert.is(streamAbortError?.name, 'AbortError');
+
+            let timeoutError: any = null;
+            try {
+                await fetch(`${base}/slow`, { timeout: 25 });
+            } catch (error) {
+                timeoutError = error;
+            }
+            assert.ok(timeoutError instanceof Error, 'timed out fetch should reject with an Error');
+            assert.match(timeoutError.message, /timeout|deadline/i);
+
+            const limited = await fetch(`${base}/big`, { maxBodySize: 4 });
+            let sizeError: any = null;
+            try {
+                await limited.text();
+            } catch (error) {
+                sizeError = error;
+            }
+            assert.ok(sizeError instanceof Error, 'oversized body should reject');
+            assert.match(sizeError.message, 'maxBodySize');
+
+            await (await fetch(`${base}/set-cookie`, { credentials: 'include' })).text();
+            await (await fetch(`${base}/read-cookie`, { credentials: 'include' })).text();
+            assert.ok(String(cookieHeader).includes('session=abc'), 'cookie jar should persist between fetches');
+
+            cookieHeader = null;
+            await (await fetch(`${base}/read-cookie`, { credentials: 'omit' })).text();
+            assert.is(cookieHeader, null, 'credentials omit should skip the cookie jar');
+        } finally {
+            await server.close();
         }
     });
 
