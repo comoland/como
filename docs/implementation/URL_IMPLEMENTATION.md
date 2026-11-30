@@ -1,3 +1,7 @@
+> **Historical note:** This document describes the original `net/url`-based
+> implementation. URL parsing is now spec-compliant; see
+> [`WHATWG_URL.md`](./WHATWG_URL.md).
+
 # URL and URLSearchParams Implementation
 
 ## Overview

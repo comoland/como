@@ -191,7 +191,7 @@ describe('URL', async ({ test }) => {
     test('URL.parse returns URL or null', ({ expect }) => {
         const valid = URL.parse('https://example.com');
         expect(valid).not.toBe(null);
-        expect(valid?.href).toBe('https://example.com');
+        expect(valid?.href).toBe('https://example.com/');
 
         const invalid = URL.parse('not a url');
         expect(invalid).toBe(null);
@@ -334,7 +334,7 @@ describe('URL', async ({ test }) => {
 
     test('origin for file', ({ expect }) => {
         const url = new URL('file:///path/to/file');
-        expect(url.origin).toBe('file://');
+        expect(url.origin).toBe('null');
     });
 
     test('href getter returns full URL', ({ expect }) => {
@@ -413,6 +413,19 @@ describe('URL', async ({ test }) => {
     test('blob: URL', ({ expect }) => {
         const url = new URL('blob:null/12345');
         expect(url.protocol).toBe('blob:');
+    });
+
+    test('preserves NUL bytes in parsed URLs', ({ expect }) => {
+        const url = new URL('https://example.com/a\u0000b?q=\u0000#a\u0000b');
+        expect(url.pathname).toBe('/a%00b');
+        expect(url.search).toBe('?q=%00');
+        expect(url.hash).toBe('#a%00b');
+        expect(url.href).toBe('https://example.com/a%00b?q=%00#a%00b');
+    });
+
+    test('normalizes IPv4 hosts', ({ expect }) => {
+        const url = new URL('http://0x7f.1/');
+        expect(url.hostname).toBe('127.0.0.1');
     });
 });
 

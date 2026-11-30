@@ -13,4 +13,9 @@ require (
 	github.com/tetratelabs/wazero v1.0.0-rc.2
 )
 
-require golang.org/x/sys v0.13.0
+require (
+	golang.org/x/net v0.14.0
+	golang.org/x/sys v0.13.0
+)
+
+require golang.org/x/text v0.12.0 // indirect
