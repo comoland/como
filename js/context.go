@@ -178,9 +178,13 @@ func (ctx *Context) JsToGoValue(value interface{}) interface{} {
 	}
 
 	if C.JS_IsString(v) == 1 {
-		ptr := C.JS_ToCString(ctx.c, v)
+		var length C.size_t
+		ptr := C.JS_ToCStringLen(ctx.c, &length, v)
+		if ptr == nil {
+			return ""
+		}
 		defer C.JS_FreeCString(ctx.c, ptr)
-		return C.GoString(ptr)
+		return string(C.GoBytes(unsafe.Pointer(ptr), C.int(length)))
 	}
 
 	valueTag := C.como_js_type(v)
@@ -394,9 +398,13 @@ func (ctx *Context) GoToJSValue(value interface{}) Value {
 	case float64:
 		jsValue = C.JS_NewFloat64(ctx.c, C.double(val))
 	case string:
-		ptr := C.CString(val)
-		defer C.free(unsafe.Pointer(ptr))
-		jsValue = C.JS_NewString(ctx.c, ptr)
+		if len(val) == 0 {
+			var empty [1]byte
+			jsValue = C.JS_NewStringLen(ctx.c, (*C.char)(unsafe.Pointer(&empty[0])), 0)
+		} else {
+			bytes := []byte(val)
+			jsValue = C.JS_NewStringLen(ctx.c, (*C.char)(unsafe.Pointer(&bytes[0])), C.size_t(len(bytes)))
+		}
 	case nil:
 		jsValue = C.JS_NewNull()
 	case time.Time:
@@ -480,9 +488,7 @@ func (ctx *Context) Exception() error {
 // String creates a js string
 // returns a js.Value
 func (ctx *Context) String(v string) Value {
-	ptr := C.CString(v)
-	defer C.free(unsafe.Pointer(ptr))
-	return ctx.Value(C.JS_NewString(ctx.c, ptr))
+	return ctx.ByteToString([]byte(v))
 }
 
 func (ctx *Context) eval(filename string, code string, evalType int) (Value, error) {
@@ -1043,7 +1049,10 @@ func (ctx *Context) Error(v interface{}) Value {
 
 func (ctx *Context) ByteToString(data []byte) Value {
 	if len(data) == 0 {
-		return ctx.String("")
+		// Use a non-nil pointer with length zero; JS_NewStringLen copies the
+		// bytes and an empty slice has no addressable element.
+		var empty [1]byte
+		return ctx.Value(C.JS_NewStringLen(ctx.c, (*C.char)(unsafe.Pointer(&empty[0])), 0))
 	}
 
 	ptr := (*C.char)(unsafe.Pointer(&data[0]))

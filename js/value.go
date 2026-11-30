@@ -427,9 +427,13 @@ func (v Value) SetConstructor(name string, fn func(args Arguments) interface{}) 
 }
 
 func (v Value) String() string {
-	ptr := C.JS_ToCString(v.ctx.c, v.c)
+	var length C.size_t
+	ptr := C.JS_ToCStringLen(v.ctx.c, &length, v.c)
+	if ptr == nil {
+		return ""
+	}
 	defer C.JS_FreeCString(v.ctx.c, ptr)
-	return C.GoString(ptr)
+	return string(C.GoBytes(unsafe.Pointer(ptr), C.int(length)))
 }
 
 func (v Value) Dup() Value {
