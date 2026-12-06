@@ -1,4 +1,26 @@
 import { sleep, describe, assert, timeThis, promiso, awaitFor } from 'como:test';
+import exec from 'std:exec';
+import path from 'path';
+
+const runComo = async (script: string) => {
+    const chunks: Buffer[] = [];
+    const collect = (chunk: Uint8Array) => {
+        chunks.push(Buffer.from(chunk));
+    };
+    try {
+        await exec.command('go', ['run', '.', script]).stdout(collect).stderr(collect).run();
+        return { code: 0, output: Buffer.concat(chunks).toString() };
+    } catch (e) {
+        return {
+            code: (e as { code?: number }).code ?? 1,
+            output: Buffer.concat(chunks).toString()
+        };
+    }
+};
+
+const assertCleanShutdown = (output: string) => {
+    assert.ok(!/gc_obj_list|SIGABRT|SIGSEGV|Assertion `list_empty/.test(output), `must not crash on shutdown: ${output}`);
+};
 
 describe('timers', async ({ test }) => {
     test('setTimeout should execute callback after delay', async () => {
@@ -259,6 +281,83 @@ describe('timers', async ({ test }) => {
         await sleep(60);
         assert.ok(!executed, 'clearTimeout should still cancel after unref');
     });
+
+    test('clear before unref should be safe', async () => {
+        let executed = false;
+        const timer = setTimeout(() => {
+            executed = true;
+        }, 50);
+        clearTimeout(timer);
+        timer.unref();
+        await sleep(60);
+        assert.ok(!executed, 'clear before unref should prevent callback');
+    });
+
+    test('ref without prior unref should be a no-op', async () => {
+        let executed = false;
+        const timer = setTimeout(() => {
+            executed = true;
+        }, 20);
+        timer.ref();
+        await sleep(40);
+        assert.ok(executed, 'ref without unref should not break the timer');
+        clearTimeout(timer);
+    });
+
+    test('unref ref unref should still fire the callback', async () => {
+        let executed = false;
+        const timer = setTimeout(() => {
+            executed = true;
+        }, 30);
+        timer.unref();
+        timer.ref();
+        timer.unref();
+        await sleep(50);
+        assert.ok(executed, 'timer should fire after unref/ref/unref');
+    });
+
+    test('double ref after unref should be safe', async () => {
+        let executed = false;
+        const timer = setTimeout(() => {
+            executed = true;
+        }, 25);
+        timer.unref();
+        timer.ref();
+        timer.ref();
+        await sleep(45);
+        assert.ok(executed, 'timer should fire after unref then multiple ref calls');
+        clearTimeout(timer);
+    });
+
+    test('unref on setImmediate should still run callback', async () => {
+        let executed = false;
+        const handle = setImmediate(() => {
+            executed = true;
+        });
+        handle.unref();
+        await awaitFor(() => executed);
+        assert.ok(executed, 'unref on setImmediate should not skip the callback');
+    });
+
+    test('unref timers not cleared before test end should not crash process shutdown', async () => {
+        setInterval(() => {}, 120_000).unref();
+        setTimeout(() => {}, 120_000).unref();
+        await sleep(5);
+    });
+
+    test('unref-only script should exit without runtime teardown crash', async () => {
+        const script = path.resolve(import.meta.dir, './fixtures/timers-unref-drain.js');
+        const { code, output } = await runComo(script);
+        assert.equal(code, 0, `expected clean exit, got ${code}: ${output}`);
+        assertCleanShutdown(output);
+    }, { timeout: 30_000 });
+
+    test('unref one-shot after fire should exit cleanly', async () => {
+        const script = path.resolve(import.meta.dir, './fixtures/timers-unref-after-fire.js');
+        const { code, output } = await runComo(script);
+        assert.equal(code, 0, `expected clean exit, got ${code}: ${output}`);
+        assertCleanShutdown(output);
+    }, { timeout: 30_000 });
 
     test('async timers', async () => {
         const p = promiso();
