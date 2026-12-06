@@ -71,16 +71,17 @@ func registerTimers(ctx *js.Context) {
 			return nil
 		})
 
-		this.Set("unref", func(args js.Arguments) interface{} {
+		this.Set("_unref", func(args js.Arguments) interface{} {
 			if cleared.Load() || unrefed.Swap(true) {
 				return nil
 			}
 
 			ctx.UnRef()
+			ctx.OnExit(cancelTimer)
 			return nil
 		})
 
-		this.Set("ref", func(args js.Arguments) interface{} {
+		this.Set("_ref", func(args js.Arguments) interface{} {
 			if cleared.Load() || !unrefed.Load() {
 				return nil
 			}
